@@ -37,8 +37,8 @@ pub const COMMANDS: &[Command] = &[
     },
 ];
 
-pub fn find(positionals: &[String]) -> Option<&'static Command> {
-    COMMANDS.iter().find(|command| {
+fn find<'a>(commands: &'a [Command], positionals: &[String]) -> Option<&'a Command> {
+    commands.iter().find(|command| {
         positionals.len() >= command.path.len()
             && command
                 .path
@@ -48,8 +48,13 @@ pub fn find(positionals: &[String]) -> Option<&'static Command> {
     })
 }
 
-pub fn dispatch(args: &ParsedArgs, out: &mut dyn Write, err: &mut dyn Write) -> i32 {
-    match find(&args.positionals) {
+pub fn dispatch(
+    commands: &[Command],
+    args: &ParsedArgs,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> i32 {
+    match find(commands, &args.positionals) {
         None => {
             let _ = writeln!(err, "{USAGE}");
             2

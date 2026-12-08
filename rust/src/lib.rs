@@ -25,5 +25,5 @@ pub fn run(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i32 {
         let _ = writeln!(out, "{USAGE}");
         return 0;
     }
-    commands::dispatch(&parsed, out, err)
+    commands::dispatch(commands::COMMANDS, &parsed, out, err)
 }
