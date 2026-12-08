@@ -1,5 +1,6 @@
 pub mod args;
 pub mod commands;
+pub mod config;
 pub mod usage;
 
 use std::io::Write;

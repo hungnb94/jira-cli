@@ -1,0 +1,5 @@
+{
+  "site": "acme.atlassian.net",
+  "email": "me@example.com",
+  "apiBase": "https://acme.atlassian.net"
+}
