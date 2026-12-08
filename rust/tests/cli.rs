@@ -121,6 +121,14 @@ fn parse_errors_match_the_node_messages() {
             "jat: Unknown option '--=x'. To specify a positional argument starting with a '-', place it at the end of the command after '--', as in '-- \"--=x\"\n",
         ),
         (
+            &["--=a=b"],
+            "jat: Unknown option '--'. To specify a positional argument starting with a '-', place it at the end of the command after '--', as in '-- \"--\"\n",
+        ),
+        (
+            &["--=="],
+            "jat: Unknown option '--'. To specify a positional argument starting with a '-', place it at the end of the command after '--', as in '-- \"--\"\n",
+        ),
+        (
             &["--a\"b\t"],
             "jat: Unknown option '--a\"b\t'. To specify a positional argument starting with a '-', place it at the end of the command after '--', as in '-- \"--a\\\"b\\t\"\n",
         ),

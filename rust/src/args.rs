@@ -160,9 +160,11 @@ fn take_value_if_string(name: &str, remaining: &mut VecDeque<String>) -> Option<
 }
 
 fn long_token(long: &str, remaining: &mut VecDeque<String>) -> Token {
-    // Node only splits on an '=' after the first name character, so `--=x` is an option named `=x`.
-    match long.char_indices().skip(1).find(|&(_, c)| c == '=') {
-        Some((index, _)) => Token {
+    // Node treats the token as `--name=value` only when an '=' follows the first name character,
+    // then splits at the first '=': `--=x` is an option named `=x`, `--=a=b` one with an empty name.
+    let has_inline_value = long.chars().skip(1).any(|c| c == '=');
+    match long.find('=').filter(|_| has_inline_value) {
+        Some(index) => Token {
             name: long[..index].to_string(),
             raw_name: format!("--{}", &long[..index]),
             value: Some(long[index + 1..].to_string()),
