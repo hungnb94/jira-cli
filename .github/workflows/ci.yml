@@ -84,15 +84,15 @@ jobs:
 
       - name: Lint
         working-directory: rust
-        run: cargo clippy --all-targets -- -D warnings
+        run: cargo clippy --locked --all-targets -- -D warnings
 
       - name: Run cargo tests
         working-directory: rust
-        run: cargo test
+        run: cargo test --locked
 
       - name: Build the release binary
         working-directory: rust
-        run: cargo build --release
+        run: cargo build --release --locked
 
       - name: Setup Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
