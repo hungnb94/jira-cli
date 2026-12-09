@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use crate::config::{self, Config};
 use crate::credential_store::{self, BoxedStore, StoreDeps};
 use crate::ctx::Ctx;
+pub use crate::safe_name::printable;
 
 pub struct Session<'a> {
     pub config: Config,
@@ -55,11 +56,4 @@ pub fn session<'a>(ctx: &Ctx<'a>) -> Result<Option<Session<'a>>, String> {
 pub fn fail(ctx: &mut Ctx, message: &str) -> i32 {
     let _ = writeln!(ctx.err, "jat: {message}");
     1
-}
-
-/// Replaces control characters like `printable` in `src/safe-name.ts`.
-pub fn printable(text: &str) -> String {
-    text.chars()
-        .map(|c| if c.is_control() { '?' } else { c })
-        .collect()
 }

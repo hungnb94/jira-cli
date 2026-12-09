@@ -5,9 +5,9 @@ use serde::de::{self, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::commands::shared::printable;
 use crate::ctx::{Http, RawResponse, Request};
 use crate::http::{check_url, without_query};
+use crate::safe_name::printable;
 
 const REDIRECT_STATUSES: [u16; 5] = [301, 302, 303, 307, 308];
 const MAX_REDIRECTS: usize = 5;

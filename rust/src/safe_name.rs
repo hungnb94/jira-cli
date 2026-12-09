@@ -21,3 +21,10 @@ pub fn safe_file_name(id: &str, filename: &str) -> String {
     };
     format!("{id}_{name}")
 }
+
+/// Replaces control characters as `printable` does in `src/safe-name.ts`.
+pub fn printable(text: &str) -> String {
+    text.chars()
+        .map(|c| if c.is_control() { '?' } else { c })
+        .collect()
+}
