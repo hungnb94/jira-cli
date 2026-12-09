@@ -111,15 +111,6 @@ impl Runner for ProcessRunner {
     }
 }
 
-/// Stands in until the login command brings a real HTTP client.
-pub struct NoHttp;
-
-impl Http for NoHttp {
-    fn get(&self, _url: &str, _basic: Option<(&str, &str)>) -> Result<HttpResponse, String> {
-        Err("HTTP is not available in this build".to_string())
-    }
-}
-
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;

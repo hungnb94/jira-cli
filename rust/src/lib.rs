@@ -4,11 +4,13 @@ pub mod config;
 pub mod credential_store;
 pub mod ctx;
 pub mod hidden_input;
+pub mod http;
 pub mod usage;
 
 use std::io::{self, IsTerminal, Write};
 
-use ctx::{Ctx, NoHttp, Platform, ProcessRunner};
+use ctx::{Ctx, Platform, ProcessRunner};
+use http::UreqHttp;
 use usage::USAGE;
 
 fn process_env(name: &str) -> Option<String> {
@@ -27,7 +29,7 @@ pub fn run(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i32 {
         input: &mut input,
         stdin_is_tty,
         runner: &ProcessRunner,
-        http: &NoHttp,
+        http: &UreqHttp::default(),
         platform: Platform::current(),
     };
     run_with(args, &mut ctx)
