@@ -1,3 +1,4 @@
+pub mod attachments;
 pub mod auth;
 pub mod shared;
 
@@ -27,11 +28,11 @@ pub const COMMANDS: &[Command] = &[
     },
     Command {
         path: &["list"],
-        run: None,
+        run: Some(attachments::list),
     },
     Command {
         path: &["get"],
-        run: None,
+        run: Some(attachments::get),
     },
     Command {
         path: &["upload"],
