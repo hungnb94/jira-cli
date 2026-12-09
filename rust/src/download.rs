@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
+use crate::format::js_number;
 use crate::jira_client::{Attachment, JiraClient};
 use crate::safe_name::safe_file_name;
 
@@ -142,13 +143,21 @@ fn size_text(attachment: &Attachment) -> String {
     }
 }
 
+/// `attachment.size > maxBytes` in Node coerces a numeric string, while `formatSize` does not.
+fn declared_size(attachment: &Attachment) -> f64 {
+    match &attachment.size {
+        Some(serde_json::Value::String(text)) => js_number(text),
+        _ => attachment.size_bytes(),
+    }
+}
+
 fn download_one(
     source: &dyn AttachmentSource,
     attachment: Attachment,
     options: &DownloadOptions,
 ) -> DownloadResult {
     let max_bytes = options.max_bytes;
-    if attachment.size_bytes() > max_bytes {
+    if declared_size(&attachment) > max_bytes {
         let reason = format!("size {} exceeds limit {max_bytes}", size_text(&attachment));
         return because(attachment, DownloadStatus::Skipped, reason);
     }
