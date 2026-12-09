@@ -168,6 +168,19 @@ fn compares_a_numeric_string_size_like_javascript() {
 }
 
 #[test]
+fn prints_a_float_size_like_javascript() {
+    let out_dir = temp_dir();
+    let big: Attachment =
+        serde_json::from_value(json!({"id": "1", "filename": "big.mp4", "size": 1.5e9})).unwrap();
+    let client = source(vec![big], &[("1", "x")]);
+    let results = download_attachments(&client, "PROJ-1", &options(&out_dir, None, 10.0)).unwrap();
+    assert_eq!(
+        results[0].reason.as_deref(),
+        Some("size 1500000000 exceeds limit 10")
+    );
+}
+
+#[test]
 fn aborts_and_removes_the_file_when_the_body_is_larger_than_declared() {
     let out_dir = temp_dir();
     let body = "x".repeat(50);

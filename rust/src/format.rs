@@ -14,7 +14,7 @@ pub fn format_size(bytes: f64) -> String {
 }
 
 /// JavaScript's `Number.prototype.toString()` for finite numbers.
-fn js_to_string(value: f64) -> String {
+pub(crate) fn js_to_string(value: f64) -> String {
     let magnitude = value.abs();
     if magnitude == 0.0 {
         return "0".to_string();

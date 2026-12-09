@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
-use crate::format::js_number;
+use crate::format::{js_number, js_to_string};
 use crate::jira_client::{Attachment, JiraClient};
 use crate::safe_name::safe_file_name;
 
@@ -139,7 +139,9 @@ fn size_text(attachment: &Attachment) -> String {
     match &attachment.size {
         None => "undefined".to_string(),
         Some(serde_json::Value::String(text)) => text.clone(),
-        Some(value) => value.to_string(),
+        Some(value) => value
+            .as_f64()
+            .map_or_else(|| value.to_string(), js_to_string),
     }
 }
 
