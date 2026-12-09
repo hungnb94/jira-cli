@@ -1,7 +1,10 @@
 name: PR Governance
 
+# pull_request, not pull_request_target: GitHub blocks pull_request_target on public
+# repos by default, and the title check only reads the event payload.
+
 on:
-  pull_request_target:
+  pull_request:
     types:
       - opened
       - edited
@@ -14,7 +17,6 @@ concurrency:
 
 permissions:
   pull-requests: read
-  statuses: write
 
 jobs:
   validate-pr-title:
