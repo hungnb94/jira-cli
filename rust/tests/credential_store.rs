@@ -4,14 +4,18 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use jat::config::Config;
 use jat::credential_store::account::assert_safe;
 use jat::credential_store::dpapi::DpapiStore;
 use jat::credential_store::file::FileStore;
 use jat::credential_store::json_file::AccountFile;
 use jat::credential_store::keychain::KeychainStore;
 use jat::credential_store::secret_service::SecretServiceStore;
-use jat::credential_store::{CredentialStore, StoreError};
-use jat::ctx::{Invocation, RunResult, Runner};
+use jat::credential_store::{
+    CredentialStore, LEGACY_STORE, SkippedStore, StoreDeps, StoreError, by_id, candidates,
+    configured_store, store_with_fallback,
+};
+use jat::ctx::{Invocation, Platform, RunResult, Runner};
 
 const ACCOUNT: &str = "me@example.com";
 
@@ -667,5 +671,183 @@ fn secret_service_other_store_failures_ask_to_unlock_the_keyring() {
     assert_eq!(
         SecretServiceStore::new(&runner).store(ACCOUNT, "secret-token", true),
         Err(failed("the keyring did not store the token"))
+    );
+}
+
+struct FakeStore {
+    id: &'static str,
+    result: Result<(), StoreError>,
+    stored: RefCell<Vec<String>>,
+}
+
+impl FakeStore {
+    fn boxed(id: &'static str, result: Result<(), StoreError>) -> Box<dyn CredentialStore> {
+        Box::new(Self {
+            id,
+            result,
+            stored: RefCell::new(Vec::new()),
+        })
+    }
+}
+
+impl CredentialStore for FakeStore {
+    fn id(&self) -> &'static str {
+        self.id
+    }
+    fn label(&self) -> String {
+        format!("Fake {}", self.id)
+    }
+    fn silent_read(&self, _prompt_on_read: bool) -> bool {
+        false
+    }
+    fn read(&self, _account: &str) -> Result<String, StoreError> {
+        unreachable!()
+    }
+    fn has(&self, _account: &str) -> Result<bool, StoreError> {
+        unreachable!()
+    }
+    fn store(&self, _account: &str, token: &str, _prompt_on_read: bool) -> Result<(), StoreError> {
+        self.stored.borrow_mut().push(token.to_string());
+        self.result.clone()
+    }
+    fn delete(&self, _account: &str) -> Result<bool, StoreError> {
+        unreachable!()
+    }
+}
+
+fn deps(runner: &dyn Runner) -> StoreDeps<'_> {
+    StoreDeps {
+        runner,
+        dir: PathBuf::from("/tmp/jat"),
+        system_root: None,
+    }
+}
+
+#[test]
+fn candidates_follow_the_platform_like_node() {
+    let runner = FakeRunner::new(Vec::new());
+    let ids = |platform| {
+        candidates(platform, &deps(&runner))
+            .iter()
+            .map(|store| store.id())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(ids(Platform::Mac), ["keychain"]);
+    assert_eq!(ids(Platform::Linux), ["secret-service", "file"]);
+    assert_eq!(ids(Platform::Windows), ["dpapi"]);
+}
+
+#[test]
+fn by_id_knows_every_store_and_rejects_others() {
+    let runner = FakeRunner::new(Vec::new());
+    let deps = deps(&runner);
+    for id in ["keychain", "secret-service", "file", "dpapi"] {
+        assert_eq!(by_id(id, &deps).unwrap().id(), id);
+    }
+    assert_eq!(
+        by_id("toString", &deps).err(),
+        Some("Unknown credential store: toString".to_string())
+    );
+    assert_eq!(
+        by_id("file", &deps).unwrap().label(),
+        format!(
+            "plaintext file {}",
+            Path::new("/tmp/jat").join("token.json").display()
+        )
+    );
+}
+
+#[test]
+fn a_config_without_a_store_uses_the_legacy_keychain() {
+    let runner = FakeRunner::new(Vec::new());
+    let mut config = Config {
+        site: "x.atlassian.net".to_string(),
+        email: ACCOUNT.to_string(),
+        api_base: "https://x.atlassian.net".to_string(),
+        store: None,
+        silent_read: None,
+    };
+    assert_eq!(LEGACY_STORE, "keychain");
+    assert_eq!(
+        configured_store(&config, &deps(&runner)).unwrap().id(),
+        "keychain"
+    );
+    config.store = Some("file".to_string());
+    assert_eq!(
+        configured_store(&config, &deps(&runner)).unwrap().id(),
+        "file"
+    );
+}
+
+#[test]
+fn stores_in_the_first_candidate_that_works() {
+    let (store, skipped) = store_with_fallback(
+        vec![FakeStore::boxed("a", Ok(())), FakeStore::boxed("b", Ok(()))],
+        ACCOUNT,
+        "tok",
+        true,
+    )
+    .unwrap();
+    assert_eq!(store.id(), "a");
+    assert!(skipped.is_empty());
+}
+
+#[test]
+fn falls_back_past_unavailable_stores_and_reports_why() {
+    let (store, skipped) = store_with_fallback(
+        vec![
+            FakeStore::boxed("a", Err(unavailable("a is not available"))),
+            FakeStore::boxed("b", Ok(())),
+        ],
+        ACCOUNT,
+        "tok",
+        true,
+    )
+    .unwrap();
+    assert_eq!(store.id(), "b");
+    assert_eq!(
+        skipped,
+        [SkippedStore {
+            label: "Fake a".to_string(),
+            reason: "a is not available".to_string()
+        }]
+    );
+}
+
+#[test]
+fn fails_when_no_candidate_works_without_echoing_the_token() {
+    let error = store_with_fallback(
+        vec![
+            FakeStore::boxed("a", Err(unavailable("a is not available"))),
+            FakeStore::boxed("b", Err(unavailable("b is not available"))),
+        ],
+        ACCOUNT,
+        "tok-secret",
+        true,
+    )
+    .err()
+    .unwrap();
+    assert_eq!(
+        error,
+        "Could not store the token (Fake a: a is not available; Fake b: b is not available)"
+    );
+}
+
+#[test]
+fn a_store_that_fails_does_not_fall_back() {
+    let error = store_with_fallback(
+        vec![
+            FakeStore::boxed("a", Err(failed("a rejected the token"))),
+            FakeStore::boxed("b", Ok(())),
+        ],
+        ACCOUNT,
+        "tok",
+        true,
+    )
+    .err()
+    .unwrap();
+    assert_eq!(
+        error,
+        "Could not store the token in Fake a: a rejected the token"
     );
 }

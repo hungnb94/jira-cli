@@ -6,8 +6,18 @@ pub mod keychain;
 pub mod secret_service;
 
 use std::fmt;
+use std::path::PathBuf;
 
-use crate::ctx::{Invocation, RunResult, Runner};
+use crate::config::Config;
+use crate::ctx::{Invocation, Platform, RunResult, Runner};
+
+use dpapi::DpapiStore;
+use file::FileStore;
+use keychain::KeychainStore;
+use secret_service::SecretServiceStore;
+
+/// The store a config written before stores were configurable used.
+pub const LEGACY_STORE: &str = "keychain";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StoreError {
@@ -48,4 +58,87 @@ pub(crate) fn run_tool(
     runner
         .run(invocation)
         .map_err(|error| StoreError::Failed(error.to_string()))
+}
+
+pub type BoxedStore<'a> = Box<dyn CredentialStore + 'a>;
+
+pub struct StoreDeps<'a> {
+    pub runner: &'a dyn Runner,
+    /// Token files live in the per-user config directory, never next to `JAT_CONFIG`.
+    pub dir: PathBuf,
+    pub system_root: Option<String>,
+}
+
+pub fn by_id<'a>(id: &str, deps: &StoreDeps<'a>) -> Result<BoxedStore<'a>, String> {
+    let store: BoxedStore<'a> = match id {
+        "keychain" => Box::new(KeychainStore::new(deps.runner)),
+        "secret-service" => Box::new(SecretServiceStore::new(deps.runner)),
+        "file" => Box::new(FileStore::new(&deps.dir)),
+        "dpapi" => Box::new(DpapiStore::new(
+            deps.runner,
+            &deps.dir,
+            deps.system_root.as_deref(),
+        )),
+        _ => return Err(format!("Unknown credential store: {id}")),
+    };
+    Ok(store)
+}
+
+pub fn candidate_ids(platform: Platform) -> &'static [&'static str] {
+    match platform {
+        Platform::Mac => &["keychain"],
+        Platform::Linux => &["secret-service", "file"],
+        Platform::Windows => &["dpapi"],
+    }
+}
+
+pub fn candidates<'a>(platform: Platform, deps: &StoreDeps<'a>) -> Vec<BoxedStore<'a>> {
+    candidate_ids(platform)
+        .iter()
+        .map(|id| by_id(id, deps).expect("candidate ids are known stores"))
+        .collect()
+}
+
+pub fn configured_store<'a>(
+    config: &Config,
+    deps: &StoreDeps<'a>,
+) -> Result<BoxedStore<'a>, String> {
+    by_id(config.store.as_deref().unwrap_or(LEGACY_STORE), deps)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SkippedStore {
+    pub label: String,
+    pub reason: String,
+}
+
+/// Only an unavailable store falls through to the next candidate; any other failure stops login.
+pub fn store_with_fallback<'a>(
+    candidates: Vec<BoxedStore<'a>>,
+    account: &str,
+    token: &str,
+    prompt_on_read: bool,
+) -> Result<(BoxedStore<'a>, Vec<SkippedStore>), String> {
+    let mut skipped = Vec::new();
+    for store in candidates {
+        match store.store(account, token, prompt_on_read) {
+            Ok(()) => return Ok((store, skipped)),
+            Err(StoreError::Unavailable(reason)) => skipped.push(SkippedStore {
+                label: store.label(),
+                reason,
+            }),
+            Err(StoreError::Failed(reason)) => {
+                return Err(format!(
+                    "Could not store the token in {}: {reason}",
+                    store.label()
+                ));
+            }
+        }
+    }
+    let reasons = skipped
+        .iter()
+        .map(|skip| format!("{}: {}", skip.label, skip.reason))
+        .collect::<Vec<_>>()
+        .join("; ");
+    Err(format!("Could not store the token ({reasons})"))
 }
