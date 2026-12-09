@@ -142,14 +142,11 @@ jobs:
           TAG: ${{ steps.version.outputs.tag }}
         run: |
           existing="$(gh release view "${TAG}" --json assets --jq '.assets[].name')"
+          # Read the script from main's head: an older release commit may lack it.
+          git show "${GITHUB_SHA}:scripts/package-release.mjs" > "${RUNNER_TEMP}/package-release.mjs"
+          expected="$(node "${RUNNER_TEMP}/package-release.mjs" names)"
           should_build=false
-          for asset in \
-            jat-aarch64-apple-darwin.tar.gz \
-            jat-x86_64-apple-darwin.tar.gz \
-            jat-x86_64-unknown-linux-musl.tar.gz \
-            jat-aarch64-unknown-linux-musl.tar.gz \
-            jat-x86_64-pc-windows-msvc.zip \
-            SHA256SUMS; do
+          for asset in ${expected}; do
             if ! grep -qxF "${asset}" <<< "${existing}"; then
               echo "Release ${TAG} misses ${asset}."
               should_build=true

@@ -5,6 +5,7 @@
 // Usage (CI):
 //   node scripts/package-release.mjs pack --target <triple> --bin <path> --out <dir>
 //   node scripts/package-release.mjs sums --dir <dir>
+//   node scripts/package-release.mjs names
 //
 // Archives are written in plain Node (no system tar/zip) so every runner,
 // including Windows with Git Bash's GNU tar, produces the same layout.
@@ -14,6 +15,16 @@ import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { crc32, deflateRawSync, gzipSync } from 'node:zlib'
+
+// The build matrix in .github/workflows/release.yml must list the same
+// targets; a test checks that.
+export const TARGETS = [
+  'aarch64-apple-darwin',
+  'x86_64-apple-darwin',
+  'x86_64-unknown-linux-musl',
+  'aarch64-unknown-linux-musl',
+  'x86_64-pc-windows-msvc',
+]
 
 const SUMS_FILE = 'SHA256SUMS'
 const ARCHIVE = /\.(tar\.gz|zip)$/
@@ -33,6 +44,10 @@ export function sumsFile(entries) {
     .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
     .map(({ hex, name }) => `${hex}  ${name}\n`)
     .join('')
+}
+
+export function releaseAssetNames() {
+  return [...TARGETS.map(assetName), SUMS_FILE]
 }
 
 function octal(value, width) {
@@ -159,8 +174,10 @@ function main() {
     } else if (command === 'sums') {
       if (!args.dir) throw new Error('sums needs --dir.')
       console.log(readFileSync(sums({ dir: resolve(args.dir) }), 'utf8'))
+    } else if (command === 'names') {
+      console.log(releaseAssetNames().join('\n'))
     } else {
-      throw new Error(`Unknown command '${command ?? ''}'. Use pack or sums.`)
+      throw new Error(`Unknown command '${command ?? ''}'. Use pack, sums or names.`)
     }
     return 0
   } catch (error) {

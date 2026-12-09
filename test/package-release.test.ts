@@ -111,3 +111,16 @@ describe('parseArgs', () => {
     assert.throws(() => pr.parseArgs(['target', 't']), /Unexpected argument 'target'/);
   });
 });
+
+describe('names', () => {
+  test('lists every target asset and SHA256SUMS', () => {
+    const out = execFileSync('node', [script, 'names'], { encoding: 'utf8' }).trim().split('\n');
+    assert.deepEqual(out, [...pr.TARGETS.map(pr.assetName), 'SHA256SUMS']);
+  });
+
+  test('TARGETS match the build matrix in release.yml', () => {
+    const workflow = readFileSync(new URL('../.github/workflows/release.yml', import.meta.url), 'utf8');
+    const matrix = [...workflow.matchAll(/^\s+- target: (\S+)$/gm)].map((m) => m[1]);
+    assert.deepEqual([...matrix].sort(), [...pr.TARGETS].sort());
+  });
+});
