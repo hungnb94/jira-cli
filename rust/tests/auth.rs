@@ -4,7 +4,9 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use jat::ctx::{Ctx, Http, HttpResponse, Invocation, Platform, RunResult, Runner};
+use jat::ctx::{
+    Ctx, Http, HttpResponse, Invocation, Platform, RawResponse, Request, RunResult, Runner,
+};
 
 const ACCOUNT: &str = "me@example.com";
 
@@ -73,7 +75,7 @@ impl Runner for FakeRunner {
 struct NoHttp;
 
 impl Http for NoHttp {
-    fn get(&self, _url: &str, _basic: Option<(&str, &str)>) -> Result<HttpResponse, String> {
+    fn send(&self, _request: &Request) -> Result<RawResponse, String> {
         unreachable!("status and logout must not call HTTP")
     }
 }
@@ -303,15 +305,25 @@ impl FakeHttp {
 }
 
 impl Http for FakeHttp {
-    fn get(&self, url: &str, basic: Option<(&str, &str)>) -> Result<HttpResponse, String> {
+    fn send(&self, request: &Request) -> Result<RawResponse, String> {
+        let url = request.url;
+        assert_eq!(request.accept, "application/json");
         self.calls.borrow_mut().push((
             url.to_string(),
-            basic.map(|(user, pass)| (user.to_string(), pass.to_string())),
+            request
+                .basic
+                .map(|(user, pass)| (user.to_string(), pass.to_string())),
         ));
-        self.responses
+        let response = self
+            .responses
             .get(url)
             .cloned()
-            .unwrap_or_else(|| Err(format!("unexpected GET {url}")))
+            .unwrap_or_else(|| Err(format!("unexpected GET {url}")))?;
+        Ok(RawResponse {
+            status: response.status,
+            headers: Vec::new(),
+            body: Box::new(io::Cursor::new(response.body.into_bytes())),
+        })
     }
 }
 

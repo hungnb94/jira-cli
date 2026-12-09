@@ -1,6 +1,6 @@
 use ureq::Agent;
 
-use crate::ctx::{Http, HttpResponse};
+use crate::ctx::{Http, RawResponse, Request};
 
 const ALLOWED_DOMAINS: [&str; 2] = ["atlassian.net", "atlassian.com"];
 const BASE64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -86,27 +86,46 @@ impl Default for UreqHttp {
     }
 }
 
+/// Signed media URLs carry credentials in the query, so messages only show origin and path.
+pub fn without_query(url: &str) -> &str {
+    url.split(['?', '#']).next().unwrap_or_default()
+}
+
 impl Http for UreqHttp {
-    fn get(&self, url: &str, basic: Option<(&str, &str)>) -> Result<HttpResponse, String> {
-        check_url(url)?;
-        let mut request = self.agent.get(url).header("Accept", "application/json");
-        if let Some((email, token)) = basic {
-            request = request.header("Authorization", basic_authorization(email, token));
+    fn send(&self, request: &Request) -> Result<RawResponse, String> {
+        check_url(request.url)?;
+        let failed = |error: ureq::Error| {
+            format!(
+                "{} {} failed: {error}",
+                request.method,
+                without_query(request.url)
+            )
+        };
+        let mut builder = ureq::http::Request::builder()
+            .method(request.method)
+            .uri(request.url)
+            .header("Accept", request.accept);
+        if let Some((email, token)) = request.basic {
+            builder = builder.header("Authorization", basic_authorization(email, token));
         }
-        let mut response = request
-            .call()
-            .map_err(|error| format!("GET {url} failed: {error}"))?;
+        let built = builder.body(()).map_err(|error| failed(error.into()))?;
+        let response = self.agent.run(built).map_err(failed)?;
         let status = response.status().as_u16();
-        if (300..400).contains(&status) {
-            return Err(format!(
-                "GET {url} redirected (HTTP {status}); redirects are not followed"
-            ));
-        }
-        let body = response
-            .body_mut()
-            .read_to_string()
-            .map_err(|error| format!("GET {url} failed: {error}"))?;
-        Ok(HttpResponse { status, body })
+        let headers = response
+            .headers()
+            .iter()
+            .map(|(name, value)| {
+                (
+                    name.as_str().to_string(),
+                    String::from_utf8_lossy(value.as_bytes()).into_owned(),
+                )
+            })
+            .collect();
+        Ok(RawResponse {
+            status,
+            headers,
+            body: Box::new(response.into_body().into_reader()),
+        })
     }
 }
 
@@ -143,6 +162,18 @@ mod tests {
                 "{url}"
             );
         }
+    }
+
+    #[test]
+    fn without_query_drops_query_and_fragment() {
+        assert_eq!(
+            without_query("https://media.atlassian.com/f?token=abc#x"),
+            "https://media.atlassian.com/f"
+        );
+        assert_eq!(
+            without_query("https://a.atlassian.net/x"),
+            "https://a.atlassian.net/x"
+        );
     }
 
     #[test]
