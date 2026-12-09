@@ -27,6 +27,29 @@ npm install -g @hungnb94/jat
 jat auth login --site your-site.atlassian.net --email you@company.com
 ```
 
+### Prebuilt binaries
+
+Each GitHub Release also ships a standalone Rust build of `jat` (no Node needed) under fixed names, so `releases/latest/download/<asset>` always points at the newest one:
+
+| Platform | Asset |
+|---|---|
+| macOS (Apple silicon) | `jat-aarch64-apple-darwin.tar.gz` |
+| macOS (Intel) | `jat-x86_64-apple-darwin.tar.gz` |
+| Linux x86_64 (static, musl) | `jat-x86_64-unknown-linux-musl.tar.gz` |
+| Linux arm64 (static, musl) | `jat-aarch64-unknown-linux-musl.tar.gz` |
+| Windows x86_64 | `jat-x86_64-pc-windows-msvc.zip` |
+
+Each archive holds one `jat` (`jat.exe` on Windows) at its root. Download it with `SHA256SUMS`, check both, then unpack:
+
+```bash
+asset=jat-x86_64-unknown-linux-musl.tar.gz
+base=https://github.com/hungnb94/jira-cli/releases/latest/download
+curl -fLO "$base/$asset" -fLO "$base/SHA256SUMS"
+sha256sum -c --ignore-missing SHA256SUMS   # macOS: shasum -a 256 -c --ignore-missing SHA256SUMS
+gh attestation verify "$asset" --repo hungnb94/jira-cli
+tar -xzf "$asset" && install -m 755 jat ~/.local/bin/jat
+```
+
 The jat config directory is `$XDG_CONFIG_HOME/jat/` or `~/.config/jat/`. `JAT_CONFIG` moves only `config.json`; token files always stay in the jat config directory, so they never end up in a project folder. On Linux, install `secret-tool` first (`libsecret-tools` on Debian/Ubuntu) to keep the token in the keyring instead of a file.
 
 ### API token
@@ -71,10 +94,10 @@ jat --version                           # installed version, e.g. 0.3.0
 ## Contributing
 
 - PR titles follow Conventional Commits (`feat:`, `fix:`, `docs:` …); CI checks this.
-- A PR that changes behaviour bumps `version` itself: `npm version <patch|minor|major> --no-git-tag-version` (`feat` → minor, `fix`/`perf`/`refactor`/`revert` → patch, `!` or `BREAKING CHANGE` → major). `docs`/`chore`/`ci`/`test`/`style`/`build` PRs, or PRs labelled `skip-release`, keep it. The Version Check workflow posts the suggested bump on the PR. Bump `version` in `rust/Cargo.toml` to the same value (then run `cargo build` in `rust/` so `Cargo.lock` follows); `npm test` fails while the two differ.
+- A PR that changes behaviour bumps `version` itself: `npm version <patch|minor|major> --no-git-tag-version` (`feat` → minor, `fix`/`perf`/`refactor`/`revert` → patch, `!` or `BREAKING CHANGE` → major). `docs`/`chore`/`ci`/`test`/`style`/`build` PRs, or PRs labelled `skip-release`, keep it. The Version Check workflow writes the suggested bump to its job summary. Bump `version` in `rust/Cargo.toml` to the same value (then run `cargo build` in `rust/` so `Cargo.lock` follows); `npm test` and the Version Check workflow fail while the two differ.
 - The source is TypeScript in `src/`, compiled to `dist/` by `npm run build` (run automatically before `npm pack` and `npm publish`). Tests run on the `.ts` files through `tsx`; `npm run typecheck` checks `src/` and `test/`.
 - CI type-checks, runs `npm test` and builds on Ubuntu with Node 20, 22 and 24, and scans for secrets with Gitleaks. Every credential store is tested through a fake command runner, so no runner needs a real Keychain, keyring or Windows.
-- Merging to `main` publishes the new version to npm (trusted publishing, no token), then tags it and creates a GitHub Release. Re-run the Release workflow by hand to retry a failed release.
+- Merging to `main` publishes the new version to npm (trusted publishing, no token), then tags it and creates a GitHub Release. The Release workflow then builds the Rust binary for the five targets above from the release commit and uploads the archives, `SHA256SUMS` and build provenance attestations to that Release. Re-run the Release workflow by hand to retry a failed release.
 
 ### Rust port
 
