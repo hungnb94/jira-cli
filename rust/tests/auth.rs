@@ -660,3 +660,121 @@ fn login_on_windows_accepts_allow_silent_read_and_always_warns() {
         assert!(read(dir.jat_dir().join("config.json")).contains("\"store\": \"dpapi\""));
     }
 }
+
+const SECRET: &str = "Zx9-SECRET-token-4471";
+
+type Scripted = Result<RunResult, io::ErrorKind>;
+
+fn assert_hidden(what: &str, text: &str) {
+    assert!(!text.contains(SECRET), "token leaked into {what}: {text}");
+}
+
+fn assert_no_leak(runner: &ScriptedRunner, (_, out, err): &(i32, String, String)) {
+    assert_hidden("stdout", out);
+    assert_hidden("stderr", err);
+    for call in runner.calls.borrow().iter() {
+        assert_hidden("a child program", &call.program);
+        for arg in &call.args {
+            assert_hidden("a child argument", arg);
+        }
+    }
+}
+
+fn login_with(
+    dir: &TempDir,
+    runner: &ScriptedRunner,
+    http: &FakeHttp,
+    platform: Platform,
+    token: &str,
+) -> (i32, String, String) {
+    run_full(
+        &dir.0,
+        runner,
+        http,
+        platform,
+        &format!("{token}\n"),
+        &LOGIN,
+    )
+}
+
+#[test]
+fn the_token_never_reaches_argv_output_or_errors() {
+    let dir = TempDir::new("leak-login-mac");
+    let runner = ScriptedRunner::new(vec![exited(44), exited(0), exited(0)]);
+    let result = login_with(&dir, &runner, &myself_ok(), Platform::Mac, SECRET);
+    assert_eq!(result.0, 0);
+    assert!(
+        runner.calls.borrow()[1]
+            .stdin
+            .as_deref()
+            .unwrap()
+            .contains(SECRET)
+    );
+    assert_no_leak(&runner, &result);
+
+    let dir = TempDir::new("leak-login-linux");
+    let lookup = Ok(RunResult {
+        code: Some(0),
+        stdout: format!("{SECRET}\n"),
+        stderr: String::new(),
+    });
+    let runner = ScriptedRunner::new(vec![exited(0), lookup]);
+    let result = login_with(&dir, &runner, &myself_ok(), Platform::Linux, SECRET);
+    assert_eq!(result.0, 0);
+    assert_eq!(runner.calls.borrow()[0].stdin.as_deref(), Some(SECRET));
+    assert_no_leak(&runner, &result);
+
+    let store_failures: [(Platform, Vec<Scripted>, &str); 4] = [
+        (Platform::Mac, vec![exited(44), exited(1)], SECRET),
+        (
+            Platform::Mac,
+            vec![Err(io::ErrorKind::PermissionDenied)],
+            SECRET,
+        ),
+        (Platform::Windows, vec![exited(1)], SECRET),
+        (Platform::Linux, vec![], "Zx9-SECRET-token-4471 \"; rm"),
+    ];
+    for (platform, results, token) in store_failures {
+        let dir = TempDir::new("leak-store-fail");
+        let runner = ScriptedRunner::new(results);
+        let result = login_with(&dir, &runner, &myself_ok(), platform, token);
+        assert_eq!(result.0, 1, "{result:?}");
+        assert_no_leak(&runner, &result);
+    }
+
+    for http in [
+        FakeHttp::default().with(DIRECT, 500, &format!("{{\"message\":\"{SECRET}\"}}")),
+        FakeHttp::default()
+            .with(DIRECT, 401, "")
+            .with(TENANT, 200, r#"{"cloudId":"c1"}"#),
+        FakeHttp::default().with(DIRECT, 200, "not json"),
+    ] {
+        let dir = TempDir::new("leak-http-fail");
+        let runner = ScriptedRunner::default();
+        let result = login_with(&dir, &runner, &http, Platform::Linux, SECRET);
+        assert_eq!(result.0, 1, "{result:?}");
+        assert_no_leak(&runner, &result);
+    }
+
+    let dir = TempDir::new("leak-status");
+    dir.write_config(Some("file"), Some(true));
+    fs::write(
+        dir.jat_dir().join("token.json"),
+        format!("{{\"accounts\":{{\"{ACCOUNT}\":\"{SECRET}\"}}}}\n"),
+    )
+    .unwrap();
+    for command in ["status", "logout"] {
+        let runner = ScriptedRunner::default();
+        let result = run_in(&dir.0, &runner, &["auth", command]);
+        assert_eq!(result.0, 0, "{result:?}");
+        assert_no_leak(&runner, &result);
+    }
+
+    let dir = TempDir::new("leak-status-keychain");
+    dir.write_config(None, None);
+    for command in ["status", "logout"] {
+        let runner = ScriptedRunner::new(vec![exited(0)]);
+        let result = run_in(&dir.0, &runner, &["auth", command]);
+        assert_no_leak(&runner, &result);
+    }
+}
