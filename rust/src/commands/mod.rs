@@ -1,4 +1,5 @@
 pub mod auth;
+pub mod shared;
 
 use crate::args::ParsedArgs;
 use crate::ctx::Ctx;
