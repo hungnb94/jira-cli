@@ -1,0 +1,7 @@
+{
+  "site": "acme.atlassian.net",
+  "email": "me@example.com",
+  "apiBase": "https://api.atlassian.com/ex/jira/abc-123",
+  "store": "keychain",
+  "silentRead": true
+}

@@ -71,7 +71,23 @@ jat --version                           # installed version, e.g. 0.3.0
 ## Contributing
 
 - PR titles follow Conventional Commits (`feat:`, `fix:`, `docs:` …); CI checks this.
-- A PR that changes behaviour bumps `version` itself: `npm version <patch|minor|major> --no-git-tag-version` (`feat` → minor, `fix`/`perf`/`refactor`/`revert` → patch, `!` or `BREAKING CHANGE` → major). `docs`/`chore`/`ci`/`test`/`style`/`build` PRs, or PRs labelled `skip-release`, keep it. The Version Check workflow posts the suggested bump on the PR.
+- A PR that changes behaviour bumps `version` itself: `npm version <patch|minor|major> --no-git-tag-version` (`feat` → minor, `fix`/`perf`/`refactor`/`revert` → patch, `!` or `BREAKING CHANGE` → major). `docs`/`chore`/`ci`/`test`/`style`/`build` PRs, or PRs labelled `skip-release`, keep it. The Version Check workflow posts the suggested bump on the PR. Bump `version` in `rust/Cargo.toml` to the same value (then run `cargo build` in `rust/` so `Cargo.lock` follows); `npm test` fails while the two differ.
 - The source is TypeScript in `src/`, compiled to `dist/` by `npm run build` (run automatically before `npm pack` and `npm publish`). Tests run on the `.ts` files through `tsx`; `npm run typecheck` checks `src/` and `test/`.
 - CI type-checks, runs `npm test` and builds on Ubuntu with Node 20, 22 and 24, and scans for secrets with Gitleaks. Every credential store is tested through a fake command runner, so no runner needs a real Keychain, keyring or Windows.
 - Merging to `main` publishes the new version to npm (trusted publishing, no token), then tags it and creates a GitHub Release. Re-run the Release workflow by hand to retry a failed release.
+
+### Rust port
+
+The Rust build of `jat` lives in `rust/` and grows next to the Node build, one command at a time. It is not part of the npm package.
+
+```bash
+cd rust
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test            # tests/cli.rs compares the help text with USAGE in src/cli.ts byte for byte
+cargo build --release # rust/target/release/jat (jat.exe on Windows)
+```
+
+- The contract tests in `test/contract/` run the CLI as a black box. `npm run test:contract` runs them against the Node build from source; `JAT_BIN="$PWD/rust/target/release/jat" npm run test:contract` runs them against the Rust binary. Cases of commands listed in `RUST_PORTED` (`test/contract/cases.ts`) run on Rust, the rest are skipped with the command name. When you port a command, add its name to `RUST_PORTED`.
+- CI runs fmt, clippy, `cargo test`, the release build and the contract tests against the Rust binary on Ubuntu, macOS and Windows.
+- Dependency policy: use `std` first. Allowed crates are `serde` (with `derive`) and `serde_json` for JSON; they pull in `itoa`, `memchr`, `proc-macro2`, `quote`, `serde_core`, `serde_derive`, `syn`, `unicode-ident` and `zmij` (see `rust/Cargo.lock`). HTTP is planned as `ureq` with `rustls` and no async runtime, to be settled when `list`/`get` are ported. Any other crate needs a reason in the PR, few transitive dependencies and active maintenance, and the updated `Cargo.lock` is committed with it.

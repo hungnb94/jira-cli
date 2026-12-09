@@ -1,0 +1,14 @@
+{
+  "site": "acme.atlassian.net",
+  "email": "me@example.com",
+  "apiBase": "https://acme.atlassian.net",
+  "store": "dpapi-file",
+  "silentRead": false,
+  "cloudId": "abc-123",
+  "future": {
+    "nested": [
+      1,
+      2
+    ]
+  }
+}
