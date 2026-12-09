@@ -8,7 +8,7 @@
 //
 // Usage (CI):
 //   node scripts/version-check.mjs --base-root . --pr-package pr/package.json \
-//     --report-file report.md
+//     --pr-cargo pr/Cargo.toml --report-file report.md
 // PR metadata comes from the PR_TITLE, PR_BODY, and PR_LABELS env vars.
 
 import { execFileSync } from 'node:child_process'
@@ -170,6 +170,17 @@ export function resolveBase(tagVersion, baseBranchVersion) {
   return candidates.sort(compareSemver).at(-1)
 }
 
+export function cargoPackageVersion(toml) {
+  const packageTable = toml.match(/^\[package\]\r?\n([\s\S]*?)(?=^\[|(?![\s\S]))/m)?.[1] ?? ''
+  return packageTable.match(/^version\s*=\s*"([^"]+)"/m)?.[1]
+}
+
+export function checkCargoVersion(packageVersion, cargoVersion) {
+  if (!cargoVersion) return 'rust/Cargo.toml has no [package] version.'
+  if (cargoVersion === packageVersion) return null
+  return `rust/Cargo.toml version ${cargoVersion} differs from package.json version ${packageVersion}.`
+}
+
 function readVersion(path) {
   return JSON.parse(readFileSync(path, 'utf8')).version
 }
@@ -196,6 +207,14 @@ function main() {
       labels: process.env.PR_LABELS ?? '',
     })
     const result = checkVersion(base, version, suggestion)
+    if (args['pr-cargo']) {
+      const cargoError = checkCargoVersion(version, cargoPackageVersion(readFileSync(resolve(args['pr-cargo']), 'utf8')))
+      if (cargoError) {
+        result.errors.push(cargoError)
+        result.ok = false
+        result.release = false
+      }
+    }
     const report = formatReport(base, version, suggestion, result)
     console.log(report)
     write(report)

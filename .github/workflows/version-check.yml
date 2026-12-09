@@ -1,8 +1,8 @@
 name: Version Check
 
-# Developers bump `version` in package.json inside their PR. This gate checks that
-# bump against the latest release and writes the result, with the suggested bump,
-# to the job summary.
+# Developers bump `version` in package.json (and rust/Cargo.toml to match) inside
+# their PR. This gate checks that bump against the latest release and writes the
+# result, with the suggested bump, to the job summary.
 #
 # pull_request, not pull_request_target: GitHub blocks pull_request_target on public
 # repos by default. The job still checks out the base branch, because the script
@@ -45,13 +45,14 @@ jobs:
         with:
           node-version: '24'
 
-      - name: Extract PR package.json
+      - name: Extract PR package.json and Cargo.toml
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           git fetch --no-tags origin "refs/pull/${PR_NUMBER}/head"
           mkdir -p "$RUNNER_TEMP/pr"
           git show "FETCH_HEAD:package.json" > "$RUNNER_TEMP/pr/package.json"
+          git show "FETCH_HEAD:rust/Cargo.toml" > "$RUNNER_TEMP/pr/Cargo.toml"
 
       - name: Check version bump
         env:
@@ -62,4 +63,5 @@ jobs:
           node scripts/version-check.mjs \
             --base-root . \
             --pr-package "$RUNNER_TEMP/pr/package.json" \
+            --pr-cargo "$RUNNER_TEMP/pr/Cargo.toml" \
             --report-file "$GITHUB_STEP_SUMMARY"

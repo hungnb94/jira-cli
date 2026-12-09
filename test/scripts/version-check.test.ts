@@ -84,3 +84,33 @@ describe('resolveBase', () => {
     assert.equal(vc.resolveBase(null, '0.1.0'), '0.1.0');
   });
 });
+
+describe('cargoPackageVersion', () => {
+  test('reads the version of the [package] table only', () => {
+    const toml = '[package]\nname = "jat"\nversion = "0.5.4"\n\n[dependencies]\nfoo = { version = "1.0.0" }\n';
+    assert.equal(vc.cargoPackageVersion(toml), '0.5.4');
+  });
+
+  test('ignores versions in other tables before [package]', () => {
+    const toml = '[workspace.package]\nversion = "9.9.9"\n\n[package]\r\nname = "jat"\r\nversion = "1.2.3"\r\n';
+    assert.equal(vc.cargoPackageVersion(toml), '1.2.3');
+  });
+
+  test('returns undefined without a [package] version', () => {
+    assert.equal(vc.cargoPackageVersion('[dependencies]\nversion = "1.0.0"\n'), undefined);
+  });
+});
+
+describe('checkCargoVersion', () => {
+  test('passes when Cargo.toml matches package.json', () => {
+    assert.equal(vc.checkCargoVersion('0.5.4', '0.5.4'), null);
+  });
+
+  test('reports a mismatch', () => {
+    assert.match(vc.checkCargoVersion('0.5.4', '0.5.3'), /rust\/Cargo\.toml version 0\.5\.3 .* 0\.5\.4/);
+  });
+
+  test('reports a missing Cargo.toml version', () => {
+    assert.match(vc.checkCargoVersion('0.5.4', undefined), /no \[package\] version/);
+  });
+});
