@@ -4,16 +4,18 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+/// Field order is the key order `saveConfig` in `src/config.ts` writes.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Config {
     pub site: String,
     pub email: String,
     #[serde(rename = "apiBase")]
     pub api_base: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub store: Option<String>,
-    #[serde(rename = "silentRead")]
+    #[serde(rename = "silentRead", skip_serializing_if = "Option::is_none")]
     pub silent_read: Option<bool>,
 }
 
@@ -53,6 +55,12 @@ fn non_empty(env: &impl Fn(&str) -> Option<OsString>, name: &str) -> Option<OsSt
     env(name).filter(|value| !value.is_empty())
 }
 
+/// Where Node's `os.homedir()` looks first: `USERPROFILE` on Windows, `HOME` elsewhere.
+pub fn home_dir(env: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+    let name = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    non_empty(&env, name).map(PathBuf::from)
+}
+
 pub fn config_dir(env: impl Fn(&str) -> Option<OsString>, home: &Path) -> PathBuf {
     non_empty(&env, "XDG_CONFIG_HOME")
         .map_or_else(|| home.join(".config"), PathBuf::from)
@@ -81,4 +89,27 @@ pub fn load_config(path: &Path) -> Result<Option<Config>, ConfigError> {
             path: path.to_path_buf(),
             source,
         })
+}
+
+pub(crate) fn create_private_dir(dir: &Path) -> io::Result<()> {
+    let mut builder = fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.create(dir)
+}
+
+/// Writes `JSON.stringify(config, null, 2) + "\n"`. Like Node's `writeFile` mode, 0600 only
+/// applies when the file is new.
+pub fn save_config(path: &Path, config: &Config) -> io::Result<()> {
+    if let Some(dir) = path.parent().filter(|dir| !dir.as_os_str().is_empty()) {
+        create_private_dir(dir)?;
+    }
+    let mut text = serde_json::to_string_pretty(config).map_err(io::Error::other)?;
+    text.push('\n');
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    io::Write::write_all(&mut options.open(path)?, text.as_bytes())
 }

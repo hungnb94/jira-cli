@@ -1,4 +1,6 @@
 import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { caseConfigHome, LOGIN_EMAIL, type LoginState } from './jat.js';
 
 export const VERSION: string = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).version;
 
@@ -18,14 +20,28 @@ file as the fallback when no keyring is running).
 Add the agent skill (Claude Code, Cursor, Codex …): npx skills add hungnb94/jira-cli --skill jira-attachments
 `;
 
-export const RUST_PORTED: readonly string[] = ['version', 'help', 'unknown-command', 'unknown-option'];
+export const RUST_PORTED: readonly string[] = ['version', 'help', 'unknown-command', 'unknown-option', 'auth', 'auth status', 'auth logout'];
 
 export interface Case {
   command: string;
   name: string;
   args: string[];
+  login?: { name: string } & LoginState;
   expect: { code?: number; out?: string | RegExp; err?: string | RegExp };
 }
+
+const tokenFile = (name: string): string => join(caseConfigHome(name), 'jat', 'token.json');
+
+const fileStatus = (name: string, stored: 'yes' | 'no'): string =>
+  [
+    'site: acme.atlassian.net',
+    `email: ${LOGIN_EMAIL}`,
+    'api: https://acme.atlassian.net',
+    `token store: plaintext file ${tokenFile(name)}`,
+    'silent read: yes',
+    `token stored: ${stored}`,
+    '',
+  ].join('\n');
 
 const VERSION_OUTPUT = { code: 0, out: `${VERSION}\n`, err: '' };
 
@@ -74,4 +90,42 @@ export const CASES: Case[] = [
     args: [...args],
     expect: { code: 1, out: '', err },
   })),
+
+  { command: 'auth status', name: 'not logged in exits 1', args: ['auth', 'status'], expect: { code: 1, out: 'Not logged in.\n', err: '' } },
+  { command: 'auth logout', name: 'not logged in exits 0', args: ['auth', 'logout'], expect: { code: 0, out: 'Not logged in.\n', err: '' } },
+  ...(['status', 'logout'] as const).map((sub): Case => ({
+    command: `auth ${sub}`,
+    name: 'an unknown store exits 1',
+    args: ['auth', sub],
+    login: { name: `unknown-store-${sub}`, store: 'nope', token: false },
+    expect: { code: 1, out: '', err: 'jat: Unknown credential store: nope\n' },
+  })),
+  {
+    command: 'auth status',
+    name: 'a token in the file store',
+    args: ['auth', 'status'],
+    login: { name: 'file-status-yes', store: 'file', token: true },
+    expect: { code: 0, out: fileStatus('file-status-yes', 'yes'), err: '' },
+  },
+  {
+    command: 'auth status',
+    name: 'no token in the file store exits 1',
+    args: ['auth', 'status'],
+    login: { name: 'file-status-no', store: 'file', token: false },
+    expect: { code: 1, out: fileStatus('file-status-no', 'no'), err: '' },
+  },
+  {
+    command: 'auth logout',
+    name: 'removes the token from the file store',
+    args: ['auth', 'logout'],
+    login: { name: 'file-logout-yes', store: 'file', token: true },
+    expect: { code: 0, out: `Token removed from plaintext file ${tokenFile('file-logout-yes')}.\n`, err: '' },
+  },
+  {
+    command: 'auth logout',
+    name: 'no token in the file store',
+    args: ['auth', 'logout'],
+    login: { name: 'file-logout-no', store: 'file', token: false },
+    expect: { code: 0, out: 'No token was stored.\n', err: '' },
+  },
 ];
