@@ -74,7 +74,7 @@ fn names_a_path_that_does_not_exist() {
     let dir = TempDir::new();
     let missing = dir.path("missing.log");
     assert_eq!(
-        message(open_upload_files(&[missing.clone()])),
+        message(open_upload_files(std::slice::from_ref(&missing))),
         format!("File not found: {missing}")
     );
 }
@@ -85,7 +85,7 @@ fn a_file_used_as_a_directory_is_not_found() {
     fs::write(dir.path("a.txt"), "a").unwrap();
     let below = dir.0.join("a.txt").join("b").display().to_string();
     assert_eq!(
-        message(open_upload_files(&[below.clone()])),
+        message(open_upload_files(std::slice::from_ref(&below))),
         format!("File not found: {below}")
     );
 }
@@ -96,7 +96,7 @@ fn names_a_path_that_is_not_a_regular_file() {
     let sub = dir.path("sub");
     fs::create_dir(&sub).unwrap();
     assert_eq!(
-        message(open_upload_files(&[sub.clone()])),
+        message(open_upload_files(std::slice::from_ref(&sub))),
         format!("Not a regular file: {sub}")
     );
 }
