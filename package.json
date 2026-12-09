@@ -1,6 +1,6 @@
 {
   "name": "@hungnb94/jat",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "description": "Download and upload Jira Cloud attachments with the API token kept in the OS credential store (macOS Keychain, Windows DPAPI, Linux Secret Service)",
   "type": "module",
   "bin": {
