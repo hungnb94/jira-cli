@@ -778,3 +778,29 @@ fn the_token_never_reaches_argv_output_or_errors() {
         assert_no_leak(&runner, &result);
     }
 }
+
+#[test]
+fn without_a_home_directory_auth_fails_instead_of_using_the_cwd() {
+    let env = |_: &str| None;
+    for command in ["status", "logout"] {
+        let mut out = Vec::new();
+        let mut err = Vec::new();
+        let mut input = io::empty();
+        let runner = FakeRunner::default();
+        let mut ctx = Ctx {
+            out: &mut out,
+            err: &mut err,
+            env: &env,
+            input: &mut input,
+            stdin_is_tty: false,
+            runner: &runner,
+            http: &NoHttp,
+            platform: Platform::Linux,
+        };
+        let args = ["auth".to_string(), command.to_string()];
+        assert_eq!(jat::run_with(&args, &mut ctx), 1);
+        let err = String::from_utf8(err).unwrap();
+        assert!(err.contains("cannot find the home directory"), "{err}");
+        assert!(out.is_empty());
+    }
+}

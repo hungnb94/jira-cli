@@ -20,27 +20,41 @@ fn os_env<'a>(ctx: &'a Ctx) -> impl Fn(&str) -> Option<OsString> + 'a {
     move |name| (ctx.env)(name).map(OsString::from)
 }
 
-fn store_deps<'a>(ctx: &Ctx<'a>) -> StoreDeps<'a> {
-    let home = config::home_dir(os_env(ctx)).unwrap_or_default();
-    StoreDeps {
+/// Never falls back to an empty home: that would put the config and token under the cwd.
+fn home_unless_overridden(ctx: &Ctx, overrides: &[&str]) -> Result<PathBuf, String> {
+    if overrides
+        .iter()
+        .any(|name| (ctx.env)(name).is_some_and(|value| !value.is_empty()))
+    {
+        return Ok(PathBuf::new());
+    }
+    let name = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    config::home_dir(os_env(ctx))
+        .ok_or_else(|| format!("cannot find the home directory; set {name}"))
+}
+
+fn store_deps<'a>(ctx: &Ctx<'a>) -> Result<StoreDeps<'a>, String> {
+    let home = home_unless_overridden(ctx, &["XDG_CONFIG_HOME"])?;
+    Ok(StoreDeps {
         runner: ctx.runner,
         dir: config::config_dir(os_env(ctx), &home),
         system_root: (ctx.env)("SystemRoot"),
-    }
+    })
 }
 
-fn config_path(ctx: &Ctx) -> PathBuf {
-    let home = config::home_dir(os_env(ctx)).unwrap_or_default();
-    config::config_path(os_env(ctx), &home)
+fn config_path(ctx: &Ctx) -> Result<PathBuf, String> {
+    let home = home_unless_overridden(ctx, &["JAT_CONFIG", "XDG_CONFIG_HOME"])?;
+    Ok(config::config_path(os_env(ctx), &home))
 }
 
 /// `Ok(None)` means not logged in.
 fn session<'a>(ctx: &Ctx<'a>) -> Result<Option<Session<'a>>, String> {
-    let Some(config) = config::load_config(&config_path(ctx)).map_err(|error| error.to_string())?
+    let Some(config) =
+        config::load_config(&config_path(ctx)?).map_err(|error| error.to_string())?
     else {
         return Ok(None);
     };
-    let store = credential_store::configured_store(&config, &store_deps(ctx))?;
+    let store = credential_store::configured_store(&config, &store_deps(ctx)?)?;
     Ok(Some(Session { config, store }))
 }
 
@@ -140,10 +154,10 @@ fn try_login(args: &ParsedArgs, ctx: &mut Ctx) -> Result<(), String> {
     }
 
     let (api_base, user) = resolve_api_base(ctx.http, &site, &email, &token)?;
-    let path = config_path(ctx);
+    let path = config_path(ctx)?;
     let previous = config::load_config(&path).map_err(|error| error.to_string())?;
     let prompt_on_read = !args.values.allow_silent_read;
-    let deps = store_deps(ctx);
+    let deps = store_deps(ctx)?;
     let candidates = credential_store::candidates(ctx.platform, &deps);
     let (store, skipped) =
         credential_store::store_with_fallback(candidates, &email, &token, prompt_on_read)?;
