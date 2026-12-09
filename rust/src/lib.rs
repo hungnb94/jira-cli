@@ -8,6 +8,7 @@ pub mod format;
 pub mod hidden_input;
 pub mod http;
 pub mod jira_client;
+pub mod multipart;
 pub mod safe_name;
 pub mod upload;
 pub mod usage;
