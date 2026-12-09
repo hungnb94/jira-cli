@@ -5,9 +5,11 @@ use serde::de::{self, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::ctx::{Http, RawResponse, Request};
+use crate::ctx::{Body, Http, RawResponse, Request};
 use crate::http::{check_url, without_query};
+use crate::multipart;
 use crate::safe_name::printable;
+use crate::upload::UploadFile;
 
 const REDIRECT_STATUSES: [u16; 5] = [301, 302, 303, 307, 308];
 const MAX_REDIRECTS: usize = 5;
@@ -217,6 +219,7 @@ fn remove_dot_segments(path: &str) -> String {
 }
 
 /// `HttpError` in `src/jira-client.ts`: origin and path only, never the query of a signed URL.
+#[derive(Debug)]
 pub struct HttpError {
     pub method: String,
     pub status: u16,
@@ -241,6 +244,7 @@ impl fmt::Display for HttpError {
     }
 }
 
+#[derive(Debug)]
 pub enum RequestError {
     Http(HttpError),
     Other(String),
@@ -488,6 +492,36 @@ impl<'a> JiraClient<'a> {
             None | Some(Value::Null) => Ok(Vec::new()),
             Some(attachments) => Vec::<Attachment>::deserialize(attachments)
                 .map_err(|error| format!("Unexpected attachment list for {key}: {error}")),
+        }
+    }
+
+    pub fn upload_attachments(
+        &self,
+        key: &str,
+        files: &[UploadFile],
+    ) -> Result<Vec<Attachment>, RequestError> {
+        check_issue_key(key).map_err(RequestError::Other)?;
+        let url = self.url(&format!("/rest/api/3/issue/{key}/attachments"));
+        let (content_type, len, reader) =
+            multipart::form(files, &multipart::boundary()).map_err(|error| {
+                RequestError::Other(format!("POST {} failed: {error}", without_query(&url)))
+            })?;
+        let response = self.send_checked(Request {
+            method: "POST",
+            url: &url,
+            basic: Some((&self.email, &self.token)),
+            accept: "application/json",
+            headers: &[
+                ("X-Atlassian-Token", "no-check"),
+                ("Content-Type", &content_type),
+            ],
+            body: Some(Body { reader, len }),
+        })?;
+        let unexpected = || format!("Unexpected upload response from Jira for {key}");
+        match Self::read_json("POST", &url, response).map_err(RequestError::Other)? {
+            created @ Value::Array(_) => Vec::<Attachment>::deserialize(created)
+                .map_err(|_| RequestError::Other(unexpected())),
+            _ => Err(RequestError::Other(unexpected())),
         }
     }
 
