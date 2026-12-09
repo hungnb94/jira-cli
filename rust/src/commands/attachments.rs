@@ -8,6 +8,7 @@ use crate::download::{
 };
 use crate::format::{format_size, js_number};
 use crate::jira_client::{Attachment, JiraClient, check_issue_key};
+use crate::upload::{explain_upload_error, open_upload_files};
 
 const DEFAULT_MAX_MB: f64 = 200.0;
 const NOT_LOGGED_IN: &str =
@@ -73,6 +74,31 @@ fn try_list(args: &ParsedArgs, ctx: &mut Ctx) -> Result<(), String> {
         };
     }
     for attachment in &attachments {
+        let _ = writeln!(ctx.out, "{}", attachment_row(attachment));
+    }
+    Ok(())
+}
+
+pub fn upload(args: &ParsedArgs, ctx: &mut Ctx) -> i32 {
+    match try_upload(args, ctx) {
+        Ok(()) => 0,
+        Err(message) => fail(ctx, &message),
+    }
+}
+
+fn try_upload(args: &ParsedArgs, ctx: &mut Ctx) -> Result<(), String> {
+    let key = issue_key(args)?;
+    let files = open_upload_files(args.positionals.get(2..).unwrap_or_default())?;
+    let created = with_client(ctx, |client| {
+        client
+            .upload_attachments(&key, &files)
+            .map_err(|error| explain_upload_error(error, &key))
+    })?;
+    if args.values.json {
+        let _ = writeln!(ctx.out, "{}", to_json(&created));
+        return Ok(());
+    }
+    for attachment in &created {
         let _ = writeln!(ctx.out, "{}", attachment_row(attachment));
     }
     Ok(())

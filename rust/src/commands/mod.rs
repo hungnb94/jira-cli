@@ -36,7 +36,7 @@ pub const COMMANDS: &[Command] = &[
     },
     Command {
         path: &["upload"],
-        run: None,
+        run: Some(attachments::upload),
     },
 ];
 
