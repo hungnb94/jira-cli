@@ -1,3 +1,5 @@
+pub mod auth;
+
 use crate::args::ParsedArgs;
 use crate::ctx::Ctx;
 use crate::usage::USAGE;
@@ -16,11 +18,11 @@ pub const COMMANDS: &[Command] = &[
     },
     Command {
         path: &["auth", "status"],
-        run: None,
+        run: Some(auth::status),
     },
     Command {
         path: &["auth", "logout"],
-        run: None,
+        run: Some(auth::logout),
     },
     Command {
         path: &["list"],

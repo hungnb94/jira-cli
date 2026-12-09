@@ -160,7 +160,7 @@ fn values_and_positionals_follow_node_parse_args() {
 
 #[test]
 fn commands_not_ported_yet_exit_1_with_one_line() {
-    let cases: [(&[&str], &str); 6] = [
+    let cases: [(&[&str], &str); 4] = [
         (
             &[
                 "auth",
@@ -172,8 +172,6 @@ fn commands_not_ported_yet_exit_1_with_one_line() {
             ],
             "auth login",
         ),
-        (&["auth", "status"], "auth status"),
-        (&["auth", "logout"], "auth logout"),
         (&["list", "PROJ-1", "--json"], "list"),
         (&["get", "PROJ-1", "--out", "dir", "--max-size", "5"], "get"),
         (&["upload", "PROJ-1", "a.txt", "b.txt"], "upload"),
