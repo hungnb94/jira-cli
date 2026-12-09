@@ -92,7 +92,7 @@ fn reply(status: u16, headers: &[(&str, &str)], body: String) -> RawResponse {
 }
 
 impl Http for FakeJira {
-    fn send(&self, request: &Request) -> Result<RawResponse, String> {
+    fn send(&self, request: Request) -> Result<RawResponse, String> {
         let url = request.url;
         self.urls.borrow_mut().push(url.to_string());
         if url == format!("{API}/rest/api/3/issue/PROJ-1?fields=attachment") {

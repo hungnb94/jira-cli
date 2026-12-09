@@ -1,4 +1,4 @@
-use ureq::Agent;
+use ureq::{Agent, SendBody};
 
 use crate::ctx::{Http, RawResponse, Request};
 
@@ -92,7 +92,7 @@ pub fn without_query(url: &str) -> &str {
 }
 
 impl Http for UreqHttp {
-    fn send(&self, request: &Request) -> Result<RawResponse, String> {
+    fn send(&self, request: Request) -> Result<RawResponse, String> {
         check_url(request.url)?;
         let failed = |error: ureq::Error| {
             format!(
@@ -108,8 +108,24 @@ impl Http for UreqHttp {
         if let Some((email, token)) = request.basic {
             builder = builder.header("Authorization", basic_authorization(email, token));
         }
-        let built = builder.body(()).map_err(|error| failed(error.into()))?;
-        let response = self.agent.run(built).map_err(failed)?;
+        for (name, value) in request.headers {
+            builder = builder.header(*name, *value);
+        }
+        let response = match request.body {
+            None => {
+                let built = builder.body(()).map_err(|error| failed(error.into()))?;
+                self.agent.run(built)
+            }
+            Some(body) => {
+                // An explicit Content-Length keeps ureq from switching to chunked encoding.
+                let built = builder
+                    .header("Content-Length", body.len.to_string())
+                    .body(SendBody::from_owned_reader(body.reader))
+                    .map_err(|error| failed(error.into()))?;
+                self.agent.run(built)
+            }
+        }
+        .map_err(failed)?;
         let status = response.status().as_u16();
         let headers = response
             .headers()

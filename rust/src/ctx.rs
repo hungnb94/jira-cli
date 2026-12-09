@@ -30,11 +30,31 @@ pub struct HttpResponse {
     pub body: String,
 }
 
+pub struct Body {
+    pub reader: Box<dyn Read>,
+    pub len: u64,
+}
+
 pub struct Request<'a> {
     pub method: &'a str,
     pub url: &'a str,
     pub basic: Option<(&'a str, &'a str)>,
     pub accept: &'a str,
+    pub headers: &'a [(&'a str, &'a str)],
+    pub body: Option<Body>,
+}
+
+impl<'a> Request<'a> {
+    pub fn get(url: &'a str, basic: Option<(&'a str, &'a str)>, accept: &'a str) -> Self {
+        Self {
+            method: "GET",
+            url,
+            basic,
+            accept,
+            headers: &[],
+            body: None,
+        }
+    }
 }
 
 /// Redirects come back as plain responses; the caller decides whether to follow them.
@@ -57,15 +77,10 @@ impl RawResponse {
 const MAX_GET_BODY: u64 = 10 * 1024 * 1024;
 
 pub trait Http {
-    fn send(&self, request: &Request) -> Result<RawResponse, String>;
+    fn send(&self, request: Request) -> Result<RawResponse, String>;
 
     fn get(&self, url: &str, basic: Option<(&str, &str)>) -> Result<HttpResponse, String> {
-        let response = self.send(&Request {
-            method: "GET",
-            url,
-            basic,
-            accept: "application/json",
-        })?;
+        let response = self.send(Request::get(url, basic, "application/json"))?;
         let status = response.status;
         if (300..400).contains(&status) {
             return Err(format!(
@@ -197,7 +212,7 @@ mod http_tests {
     }
 
     impl Http for OneResponse {
-        fn send(&self, request: &Request) -> Result<RawResponse, String> {
+        fn send(&self, request: Request) -> Result<RawResponse, String> {
             self.seen.borrow_mut().push((
                 request.method.to_string(),
                 request.url.to_string(),
@@ -255,13 +270,19 @@ mod http_tests {
     }
 
     #[test]
+    fn get_requests_carry_no_extra_headers_and_no_body() {
+        let request = Request::get("u", Some(("me", "tok")), "*/*");
+        assert_eq!(
+            (request.method, request.url, request.basic, request.accept),
+            ("GET", "u", Some(("me", "tok")), "*/*")
+        );
+        assert!(request.headers.is_empty());
+        assert!(request.body.is_none());
+    }
+
+    #[test]
     fn headers_are_looked_up_without_case() {
-        let response = respond(200, "").send(&Request {
-            method: "GET",
-            url: "u",
-            basic: None,
-            accept: "*/*",
-        });
+        let response = respond(200, "").send(Request::get("u", None, "*/*"));
         let response = response.ok().unwrap();
         assert_eq!(response.header("content-type"), Some("application/json"));
         assert_eq!(response.header("location"), None);

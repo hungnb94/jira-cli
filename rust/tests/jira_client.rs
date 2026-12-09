@@ -62,7 +62,7 @@ impl FakeHttp {
 }
 
 impl Http for FakeHttp {
-    fn send(&self, request: &Request) -> Result<RawResponse, String> {
+    fn send(&self, request: Request) -> Result<RawResponse, String> {
         self.sent.borrow_mut().push(Sent {
             method: request.method.to_string(),
             url: request.url.to_string(),

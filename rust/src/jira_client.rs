@@ -417,12 +417,11 @@ impl<'a> JiraClient<'a> {
 
     fn get_json(&self, path: &str) -> Result<Value, String> {
         let url = self.url(path);
-        let response = self.http.send(&Request {
-            method: "GET",
-            url: &url,
-            basic: Some((&self.email, &self.token)),
-            accept: "application/json",
-        })?;
+        let response = self.http.send(Request::get(
+            &url,
+            Some((&self.email, &self.token)),
+            "application/json",
+        ))?;
         let status = response.status;
         if REDIRECT_STATUSES.contains(&status) {
             return Err(format!(
@@ -468,12 +467,7 @@ impl<'a> JiraClient<'a> {
         let mut url = self.url(&format!("/rest/api/3/attachment/content/{id}"));
         let mut basic = Some((self.email.as_str(), self.token.as_str()));
         for _ in 0..=MAX_REDIRECTS {
-            let response = self.http.send(&Request {
-                method: "GET",
-                url: &url,
-                basic,
-                accept: "*/*",
-            })?;
+            let response = self.http.send(Request::get(&url, basic, "*/*"))?;
             if !REDIRECT_STATUSES.contains(&response.status) {
                 if !is_ok(response.status) {
                     return Err(HttpError {
