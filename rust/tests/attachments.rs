@@ -1,7 +1,7 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::fs;
-use std::io;
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -92,7 +92,7 @@ fn reply(status: u16, headers: &[(&str, &str)], body: String) -> RawResponse {
 }
 
 impl Http for FakeJira {
-    fn send(&self, request: &Request) -> Result<RawResponse, String> {
+    fn send(&self, request: Request) -> Result<RawResponse, String> {
         let url = request.url;
         self.urls.borrow_mut().push(url.to_string());
         if url == format!("{API}/rest/api/3/issue/PROJ-1?fields=attachment") {
@@ -405,4 +405,204 @@ fn list_and_get_need_a_login() {
             )
         );
     }
+}
+
+const CREATED: &str = r#"[
+  {"id": "20", "filename": "a.log", "size": 3, "mimeType": "text/plain", "created": "2026-01-03T00:00:00.000Z", "self": "x"},
+  {"id": "21", "filename": "b.png", "size": 4, "mimeType": "image/png", "created": "2026-01-03T00:00:00.000Z", "self": "y"}
+]"#;
+
+struct UploadSeen {
+    method: String,
+    url: String,
+    body: String,
+}
+
+/// Stands in for Jira like `stubUpload` in test/cli-attachments.test.ts.
+struct FakeUpload {
+    status: u16,
+    error_body: Option<&'static str>,
+    requests: RefCell<Vec<UploadSeen>>,
+}
+
+fn upload_replying(status: u16, error_body: Option<&'static str>) -> FakeUpload {
+    FakeUpload {
+        status,
+        error_body,
+        requests: RefCell::default(),
+    }
+}
+
+impl Http for FakeUpload {
+    fn send(&self, request: Request) -> Result<RawResponse, String> {
+        let mut body = String::new();
+        if let Some(mut sent) = request.body {
+            sent.reader.read_to_string(&mut body).unwrap();
+        }
+        self.requests.borrow_mut().push(UploadSeen {
+            method: request.method.to_string(),
+            url: request.url.to_string(),
+            body,
+        });
+        Ok(match (self.status, self.error_body) {
+            (200, _) => reply(
+                200,
+                &[("content-type", "application/json")],
+                CREATED.to_string(),
+            ),
+            (status, Some(body)) => reply(
+                status,
+                &[("content-type", "application/json")],
+                body.to_string(),
+            ),
+            (status, None) => reply(status, &[], String::new()),
+        })
+    }
+}
+
+fn upload_files(dir: &TempDir) -> [String; 2] {
+    let paths = [dir.0.join("a.log"), dir.0.join("b.png")];
+    fs::write(&paths[0], "aaa").unwrap();
+    fs::write(&paths[1], "bbbb").unwrap();
+    paths.map(|path| path_text(&path))
+}
+
+fn upload_args<'a>(key: &'a str, files: &'a [String], extra: &[&'a str]) -> Vec<&'a str> {
+    let mut args = vec!["upload", key];
+    args.extend(files.iter().map(String::as_str));
+    args.extend(extra);
+    args
+}
+
+#[test]
+fn upload_sends_every_file_in_one_request_and_prints_one_row_each() {
+    let dir = TempDir::logged_in();
+    let files = upload_files(&dir);
+    let http = upload_replying(200, None);
+    assert_eq!(
+        run(&dir, &http, &upload_args("proj-1", &files, &[])),
+        outcome(
+            0,
+            "20\t3 B\ttext/plain\ta.log\n21\t4 B\timage/png\tb.png\n",
+            ""
+        )
+    );
+    let requests = http.requests.borrow();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0].method, "POST");
+    assert_eq!(
+        requests[0].url,
+        format!("{API}/rest/api/3/issue/PROJ-1/attachments")
+    );
+    let names: Vec<&str> = requests[0]
+        .body
+        .match_indices("filename=\"")
+        .map(|(at, found)| {
+            let rest = &requests[0].body[at + found.len()..];
+            &rest[..rest.find('"').unwrap()]
+        })
+        .collect();
+    assert_eq!(names, ["a.log", "b.png"]);
+}
+
+#[test]
+fn upload_json_prints_the_created_attachments_in_the_list_shape() {
+    let dir = TempDir::logged_in();
+    let files = upload_files(&dir);
+    let (code, out, err) = run(
+        &dir,
+        &upload_replying(200, None),
+        &upload_args("PROJ-1", &files, &["--json"]),
+    );
+    assert_eq!((code, err.as_str()), (0, ""));
+    let mut expected: Value = serde_json::from_str(CREATED).unwrap();
+    for attachment in expected.as_array_mut().unwrap() {
+        attachment.as_object_mut().unwrap().remove("self");
+    }
+    assert_eq!(serde_json::from_str::<Value>(&out).unwrap(), expected);
+}
+
+#[test]
+fn upload_checks_every_path_before_sending_anything() {
+    let dir = TempDir::logged_in();
+    let [good, _] = upload_files(&dir);
+    let missing = path_text(&dir.0.join("missing.log"));
+    let http = upload_replying(200, None);
+    assert_eq!(
+        run(&dir, &http, &["upload", "PROJ-1", &good, &missing]),
+        outcome(1, "", &format!("jat: File not found: {missing}\n"))
+    );
+    assert!(http.requests.borrow().is_empty());
+}
+
+#[test]
+fn upload_explains_a_403_from_jira() {
+    let dir = TempDir::logged_in();
+    let files = upload_files(&dir);
+    let (code, out, err) = run(
+        &dir,
+        &upload_replying(403, None),
+        &upload_args("PROJ-1", &files, &[]),
+    );
+    assert_eq!((code, out.as_str()), (1, ""));
+    assert!(err.starts_with("jat: Upload failed: no permission to attach files to PROJ-1. "));
+    assert!(err.ends_with("HTTP 403)\n"));
+}
+
+#[test]
+fn upload_explains_a_gateway_401_caused_by_a_read_only_token() {
+    let dir = TempDir::logged_in();
+    let files = upload_files(&dir);
+    let http = upload_replying(
+        401,
+        Some(r#"{"code":401,"message":"Unauthorized; scope does not match"}"#),
+    );
+    let (code, _, err) = run(&dir, &http, &upload_args("PROJ-1", &files, &[]));
+    assert_eq!(code, 1);
+    assert!(err.starts_with(
+        "jat: Upload failed: the API token lacks the write:jira-work scope needed to attach files to PROJ-1."
+    ));
+    assert!(err.ends_with("HTTP 401: Unauthorized; scope does not match)\n"));
+}
+
+#[test]
+fn upload_needs_files_and_a_valid_key() {
+    let dir = TempDir::logged_in();
+    let http = upload_replying(200, None);
+    assert_eq!(
+        run(&dir, &http, &["upload", "PROJ-1"]),
+        outcome(1, "", "jat: No files to upload\n")
+    );
+    assert_eq!(
+        run(&dir, &http, &["upload", "nope", "a.log"]),
+        outcome(1, "", "jat: Invalid Jira key: NOPE\n")
+    );
+    assert!(http.requests.borrow().is_empty());
+}
+
+#[test]
+fn upload_checks_files_before_the_login() {
+    let dir = TempDir::new();
+    let missing = path_text(&dir.0.join("missing.log"));
+    assert_eq!(
+        run(
+            &dir,
+            &upload_replying(200, None),
+            &["upload", "PROJ-1", &missing]
+        ),
+        outcome(1, "", &format!("jat: File not found: {missing}\n"))
+    );
+    let [good, _] = upload_files(&dir);
+    assert_eq!(
+        run(
+            &dir,
+            &upload_replying(200, None),
+            &["upload", "PROJ-1", &good]
+        ),
+        outcome(
+            1,
+            "",
+            "jat: Not logged in. Run: jat auth login --site <name>.atlassian.net --email <email>\n"
+        )
+    );
 }

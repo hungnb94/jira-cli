@@ -15,7 +15,7 @@ impl Runner for NoRunner {
 struct NoHttp;
 
 impl Http for NoHttp {
-    fn send(&self, _request: &Request) -> Result<RawResponse, String> {
+    fn send(&self, _request: Request) -> Result<RawResponse, String> {
         unreachable!("dispatch must not call HTTP")
     }
 }

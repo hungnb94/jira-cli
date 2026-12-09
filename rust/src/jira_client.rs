@@ -5,9 +5,11 @@ use serde::de::{self, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::ctx::{Http, RawResponse, Request};
+use crate::ctx::{Body, Http, RawResponse, Request};
 use crate::http::{check_url, without_query};
+use crate::multipart;
 use crate::safe_name::printable;
+use crate::upload::UploadFile;
 
 const REDIRECT_STATUSES: [u16; 5] = [301, 302, 303, 307, 308];
 const MAX_REDIRECTS: usize = 5;
@@ -217,6 +219,7 @@ fn remove_dot_segments(path: &str) -> String {
 }
 
 /// `HttpError` in `src/jira-client.ts`: origin and path only, never the query of a signed URL.
+#[derive(Debug)]
 pub struct HttpError {
     pub method: String,
     pub status: u16,
@@ -238,6 +241,27 @@ impl fmt::Display for HttpError {
             Some(detail) => write!(f, ": {detail}"),
             None => Ok(()),
         }
+    }
+}
+
+#[derive(Debug)]
+pub enum RequestError {
+    Http(HttpError),
+    Other(String),
+}
+
+impl fmt::Display for RequestError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Http(error) => error.fmt(f),
+            Self::Other(message) => f.write_str(message),
+        }
+    }
+}
+
+impl From<RequestError> for String {
+    fn from(error: RequestError) -> Self {
+        error.to_string()
     }
 }
 
@@ -415,36 +439,46 @@ impl<'a> JiraClient<'a> {
         format!("{}{path}", self.api_base)
     }
 
-    fn get_json(&self, path: &str) -> Result<Value, String> {
-        let url = self.url(path);
-        let response = self.http.send(&Request {
-            method: "GET",
-            url: &url,
-            basic: Some((&self.email, &self.token)),
-            accept: "application/json",
-        })?;
+    /// Never follows a redirect: Authorization must not leave the API origin.
+    fn send_checked(&self, request: Request) -> Result<RawResponse, RequestError> {
+        let method = request.method.to_string();
+        let url = request.url.to_string();
+        let response = self.http.send(request).map_err(RequestError::Other)?;
         let status = response.status;
         if REDIRECT_STATUSES.contains(&status) {
-            return Err(format!(
-                "GET {} redirected (HTTP {status}); redirects are not followed",
+            return Err(RequestError::Other(format!(
+                "{method} {} redirected (HTTP {status}); redirects are not followed",
                 without_query(&url)
-            ));
+            )));
         }
         if !is_ok(status) {
-            return Err(HttpError {
-                method: "GET".to_string(),
+            return Err(RequestError::Http(HttpError {
+                method,
                 status,
                 url,
                 detail: read_error_detail(response),
-            }
-            .to_string());
+            }));
         }
+        Ok(response)
+    }
+
+    fn read_json(method: &str, url: &str, response: RawResponse) -> Result<Value, String> {
         let mut bytes = Vec::new();
         let mut body = response.body;
         body.read_to_end(&mut bytes)
-            .map_err(|error| format!("GET {} failed: {error}", without_query(&url)))?;
+            .map_err(|error| format!("{method} {} failed: {error}", without_query(url)))?;
         serde_json::from_slice(&bytes)
-            .map_err(|error| format!("Invalid JSON from {}: {error}", without_query(&url)))
+            .map_err(|error| format!("Invalid JSON from {}: {error}", without_query(url)))
+    }
+
+    fn get_json(&self, path: &str) -> Result<Value, String> {
+        let url = self.url(path);
+        let response = self.send_checked(Request::get(
+            &url,
+            Some((&self.email, &self.token)),
+            "application/json",
+        ))?;
+        Self::read_json("GET", &url, response)
     }
 
     pub fn list_attachments(&self, key: &str) -> Result<Vec<Attachment>, String> {
@@ -461,6 +495,36 @@ impl<'a> JiraClient<'a> {
         }
     }
 
+    pub fn upload_attachments(
+        &self,
+        key: &str,
+        files: &[UploadFile],
+    ) -> Result<Vec<Attachment>, RequestError> {
+        check_issue_key(key).map_err(RequestError::Other)?;
+        let url = self.url(&format!("/rest/api/3/issue/{key}/attachments"));
+        let (content_type, len, reader) =
+            multipart::form(files, &multipart::boundary()).map_err(|error| {
+                RequestError::Other(format!("POST {} failed: {error}", without_query(&url)))
+            })?;
+        let response = self.send_checked(Request {
+            method: "POST",
+            url: &url,
+            basic: Some((&self.email, &self.token)),
+            accept: "application/json",
+            headers: &[
+                ("X-Atlassian-Token", "no-check"),
+                ("Content-Type", &content_type),
+            ],
+            body: Some(Body { reader, len }),
+        })?;
+        let unexpected = || format!("Unexpected upload response from Jira for {key}");
+        match Self::read_json("POST", &url, response).map_err(RequestError::Other)? {
+            created @ Value::Array(_) => Vec::<Attachment>::deserialize(created)
+                .map_err(|_| RequestError::Other(unexpected())),
+            _ => Err(RequestError::Other(unexpected())),
+        }
+    }
+
     /// Follows redirects by hand: the content URL redirects to a signed media URL on another
     /// host, and the Authorization header must not travel to any origin other than the API base.
     pub fn open_attachment(&self, id: &str) -> Result<Box<dyn Read>, String> {
@@ -468,12 +532,7 @@ impl<'a> JiraClient<'a> {
         let mut url = self.url(&format!("/rest/api/3/attachment/content/{id}"));
         let mut basic = Some((self.email.as_str(), self.token.as_str()));
         for _ in 0..=MAX_REDIRECTS {
-            let response = self.http.send(&Request {
-                method: "GET",
-                url: &url,
-                basic,
-                accept: "*/*",
-            })?;
+            let response = self.http.send(Request::get(&url, basic, "*/*"))?;
             if !REDIRECT_STATUSES.contains(&response.status) {
                 if !is_ok(response.status) {
                     return Err(HttpError {

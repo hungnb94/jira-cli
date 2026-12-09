@@ -20,7 +20,7 @@ file as the fallback when no keyring is running).
 Add the agent skill (Claude Code, Cursor, Codex …): npx skills add hungnb94/jira-cli --skill jira-attachments
 `;
 
-export const RUST_PORTED: readonly string[] = ['version', 'help', 'unknown-command', 'unknown-option', 'auth', 'auth status', 'auth logout', 'list', 'get'];
+export const RUST_PORTED: readonly string[] = ['version', 'help', 'unknown-command', 'unknown-option', 'auth', 'auth status', 'auth logout', 'list', 'get', 'upload'];
 
 export interface Case {
   command: string;
@@ -83,6 +83,9 @@ export const CASES: Case[] = [
         'jat: --site must look like <name>.atlassian.net\n',
       ],
       ['auth', ['auth', 'login', '--site', 'acme.atlassian.net'], 'jat: --email is required\n'],
+      ['upload', ['upload', 'PROJ-1'], 'jat: No files to upload\n'],
+      ['upload', ['upload', 'nope', 'a.log'], 'jat: Invalid Jira key: NOPE\n'],
+      ['upload', ['upload', 'PROJ-1', 'missing-upload.log'], 'jat: File not found: missing-upload.log\n'],
     ] as const
   ).map(([command, args, err]): Case => ({
     command,
@@ -91,10 +94,10 @@ export const CASES: Case[] = [
     expect: { code: 1, out: '', err },
   })),
 
-  ...(['list', 'get'] as const).map((command): Case => ({
+  ...([['list', 'PROJ-1'], ['get', 'PROJ-1'], ['upload', 'PROJ-1', 'package.json']] as const).map(([command, ...rest]): Case => ({
     command,
     name: 'not logged in exits 1',
-    args: [command, 'PROJ-1'],
+    args: [command, ...rest],
     expect: { code: 1, out: '', err: 'jat: Not logged in. Run: jat auth login --site <name>.atlassian.net --email <email>\n' },
   })),
   { command: 'auth status', name: 'not logged in exits 1', args: ['auth', 'status'], expect: { code: 1, out: 'Not logged in.\n', err: '' } },
