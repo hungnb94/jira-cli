@@ -3,6 +3,7 @@ pub mod commands;
 pub mod config;
 pub mod credential_store;
 pub mod ctx;
+pub mod hidden_input;
 pub mod usage;
 
 use std::io::{self, IsTerminal, Write};
