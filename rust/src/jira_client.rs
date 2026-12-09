@@ -241,6 +241,26 @@ impl fmt::Display for HttpError {
     }
 }
 
+pub enum RequestError {
+    Http(HttpError),
+    Other(String),
+}
+
+impl fmt::Display for RequestError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Http(error) => error.fmt(f),
+            Self::Other(message) => f.write_str(message),
+        }
+    }
+}
+
+impl From<RequestError> for String {
+    fn from(error: RequestError) -> Self {
+        error.to_string()
+    }
+}
+
 /// Values of a JSON object in `Object.values` order: integer keys ascending, then the rest in
 /// insertion order, with a repeated key keeping its first position and its last value.
 struct JsValues(Vec<Value>);
@@ -415,35 +435,46 @@ impl<'a> JiraClient<'a> {
         format!("{}{path}", self.api_base)
     }
 
+    /// Never follows a redirect: Authorization must not leave the API origin.
+    fn send_checked(&self, request: Request) -> Result<RawResponse, RequestError> {
+        let method = request.method.to_string();
+        let url = request.url.to_string();
+        let response = self.http.send(request).map_err(RequestError::Other)?;
+        let status = response.status;
+        if REDIRECT_STATUSES.contains(&status) {
+            return Err(RequestError::Other(format!(
+                "{method} {} redirected (HTTP {status}); redirects are not followed",
+                without_query(&url)
+            )));
+        }
+        if !is_ok(status) {
+            return Err(RequestError::Http(HttpError {
+                method,
+                status,
+                url,
+                detail: read_error_detail(response),
+            }));
+        }
+        Ok(response)
+    }
+
+    fn read_json(method: &str, url: &str, response: RawResponse) -> Result<Value, String> {
+        let mut bytes = Vec::new();
+        let mut body = response.body;
+        body.read_to_end(&mut bytes)
+            .map_err(|error| format!("{method} {} failed: {error}", without_query(url)))?;
+        serde_json::from_slice(&bytes)
+            .map_err(|error| format!("Invalid JSON from {}: {error}", without_query(url)))
+    }
+
     fn get_json(&self, path: &str) -> Result<Value, String> {
         let url = self.url(path);
-        let response = self.http.send(Request::get(
+        let response = self.send_checked(Request::get(
             &url,
             Some((&self.email, &self.token)),
             "application/json",
         ))?;
-        let status = response.status;
-        if REDIRECT_STATUSES.contains(&status) {
-            return Err(format!(
-                "GET {} redirected (HTTP {status}); redirects are not followed",
-                without_query(&url)
-            ));
-        }
-        if !is_ok(status) {
-            return Err(HttpError {
-                method: "GET".to_string(),
-                status,
-                url,
-                detail: read_error_detail(response),
-            }
-            .to_string());
-        }
-        let mut bytes = Vec::new();
-        let mut body = response.body;
-        body.read_to_end(&mut bytes)
-            .map_err(|error| format!("GET {} failed: {error}", without_query(&url)))?;
-        serde_json::from_slice(&bytes)
-            .map_err(|error| format!("Invalid JSON from {}: {error}", without_query(&url)))
+        Self::read_json("GET", &url, response)
     }
 
     pub fn list_attachments(&self, key: &str) -> Result<Vec<Attachment>, String> {
