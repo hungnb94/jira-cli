@@ -1,9 +1,8 @@
-use std::io::Write;
-
 use crate::args::ParsedArgs;
+use crate::ctx::Ctx;
 use crate::usage::USAGE;
 
-pub type Handler = fn(&ParsedArgs, &mut dyn Write, &mut dyn Write) -> i32;
+pub type Handler = fn(&ParsedArgs, &mut Ctx) -> i32;
 
 pub struct Command {
     pub path: &'static [&'static str],
@@ -48,21 +47,16 @@ fn find<'a>(commands: &'a [Command], positionals: &[String]) -> Option<&'a Comma
     })
 }
 
-pub fn dispatch(
-    commands: &[Command],
-    args: &ParsedArgs,
-    out: &mut dyn Write,
-    err: &mut dyn Write,
-) -> i32 {
+pub fn dispatch(commands: &[Command], args: &ParsedArgs, ctx: &mut Ctx) -> i32 {
     match find(commands, &args.positionals) {
         None => {
-            let _ = writeln!(err, "{USAGE}");
+            let _ = writeln!(ctx.err, "{USAGE}");
             2
         }
-        Some(Command { run: Some(run), .. }) => run(args, out, err),
+        Some(Command { run: Some(run), .. }) => run(args, ctx),
         Some(command) => {
             let _ = writeln!(
-                err,
+                ctx.err,
                 "jat: '{}' is not available in the Rust build yet",
                 command.path.join(" ")
             );
