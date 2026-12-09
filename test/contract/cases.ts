@@ -20,8 +20,7 @@ file as the fallback when no keyring is running).
 Add the agent skill (Claude Code, Cursor, Codex …): npx skills add hungnb94/jira-cli --skill jira-attachments
 `;
 
-// `auth status` and `auth logout` are tagged apart from `auth` so the login cases stay on Node until login is ported.
-export const RUST_PORTED: readonly string[] = ['version', 'help', 'unknown-command', 'unknown-option', 'auth status', 'auth logout'];
+export const RUST_PORTED: readonly string[] = ['version', 'help', 'unknown-command', 'unknown-option', 'auth', 'auth status', 'auth logout'];
 
 export interface Case {
   command: string;

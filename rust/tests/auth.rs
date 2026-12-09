@@ -1,5 +1,5 @@
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -78,7 +78,18 @@ impl Http for NoHttp {
     }
 }
 
-fn run_in(dir: &Path, runner: &FakeRunner, args: &[&str]) -> (i32, String, String) {
+fn run_in(dir: &Path, runner: &dyn Runner, args: &[&str]) -> (i32, String, String) {
+    run_full(dir, runner, &NoHttp, Platform::Linux, "", args)
+}
+
+fn run_full(
+    dir: &Path,
+    runner: &dyn Runner,
+    http: &dyn Http,
+    platform: Platform,
+    stdin: &str,
+    args: &[&str],
+) -> (i32, String, String) {
     let vars: HashMap<String, String> = HashMap::from([
         ("HOME".to_string(), "/nonexistent-home".to_string()),
         ("USERPROFILE".to_string(), "/nonexistent-home".to_string()),
@@ -88,7 +99,7 @@ fn run_in(dir: &Path, runner: &FakeRunner, args: &[&str]) -> (i32, String, Strin
     let args: Vec<String> = args.iter().map(|arg| arg.to_string()).collect();
     let mut out = Vec::new();
     let mut err = Vec::new();
-    let mut input = io::empty();
+    let mut input = io::Cursor::new(stdin.as_bytes().to_vec());
     let mut ctx = Ctx {
         out: &mut out,
         err: &mut err,
@@ -96,8 +107,8 @@ fn run_in(dir: &Path, runner: &FakeRunner, args: &[&str]) -> (i32, String, Strin
         input: &mut input,
         stdin_is_tty: false,
         runner,
-        http: &NoHttp,
-        platform: Platform::Linux,
+        http,
+        platform,
     };
     let code = jat::run_with(&args, &mut ctx);
     (
@@ -244,4 +255,408 @@ fn jat_config_moves_the_config_but_not_the_token_file() {
             .unwrap()
             .ends_with("token stored: yes\n")
     );
+}
+
+const TOKEN: &str = "tok-123";
+const DIRECT: &str = "https://acme.atlassian.net/rest/api/3/myself";
+const TENANT: &str = "https://acme.atlassian.net/_edge/tenant_info";
+const NOT_A_TERMINAL: &str =
+    "stdin is not a terminal; reading the token from the first line of stdin\n";
+const TIP: &str =
+    "Tip: add the agent skill with: npx skills add hungnb94/jira-cli --skill jira-attachments\n";
+const LOGIN: [&str; 6] = [
+    "auth",
+    "login",
+    "--site",
+    "acme.atlassian.net",
+    "--email",
+    ACCOUNT,
+];
+
+type HttpCall = (String, Option<(String, String)>);
+
+#[derive(Default)]
+struct FakeHttp {
+    responses: HashMap<String, Result<HttpResponse, String>>,
+    calls: RefCell<Vec<HttpCall>>,
+}
+
+impl FakeHttp {
+    fn with(mut self, url: &str, status: u16, body: &str) -> Self {
+        self.responses.insert(
+            url.to_string(),
+            Ok(HttpResponse {
+                status,
+                body: body.to_string(),
+            }),
+        );
+        self
+    }
+
+    fn urls(&self) -> Vec<String> {
+        self.calls
+            .borrow()
+            .iter()
+            .map(|(url, _)| url.clone())
+            .collect()
+    }
+}
+
+impl Http for FakeHttp {
+    fn get(&self, url: &str, basic: Option<(&str, &str)>) -> Result<HttpResponse, String> {
+        self.calls.borrow_mut().push((
+            url.to_string(),
+            basic.map(|(user, pass)| (user.to_string(), pass.to_string())),
+        ));
+        self.responses
+            .get(url)
+            .cloned()
+            .unwrap_or_else(|| Err(format!("unexpected GET {url}")))
+    }
+}
+
+/// Answers each call with the next scripted result; `Err` is the kind of the spawn error.
+#[derive(Default)]
+struct ScriptedRunner {
+    results: RefCell<VecDeque<Result<RunResult, io::ErrorKind>>>,
+    calls: RefCell<Vec<Invocation>>,
+}
+
+impl ScriptedRunner {
+    fn new(results: Vec<Result<RunResult, io::ErrorKind>>) -> Self {
+        Self {
+            results: RefCell::new(results.into()),
+            calls: RefCell::default(),
+        }
+    }
+}
+
+fn exited(code: i32) -> Result<RunResult, io::ErrorKind> {
+    Ok(RunResult {
+        code: Some(code),
+        stdout: String::new(),
+        stderr: String::new(),
+    })
+}
+
+impl Runner for ScriptedRunner {
+    fn run(&self, invocation: &Invocation) -> io::Result<RunResult> {
+        self.calls.borrow_mut().push(invocation.clone());
+        let next = self
+            .results
+            .borrow_mut()
+            .pop_front()
+            .expect("unexpected run");
+        next.map_err(io::Error::from)
+    }
+}
+
+fn myself_ok() -> FakeHttp {
+    FakeHttp::default().with(DIRECT, 200, r#"{"displayName":"Ann\u0007 Lee"}"#)
+}
+
+fn linux_login(dir: &TempDir, http: &FakeHttp, args: &[&str]) -> (i32, String, String) {
+    let runner = ScriptedRunner::new(vec![Err(io::ErrorKind::NotFound)]);
+    run_full(
+        &dir.0,
+        &runner,
+        http,
+        Platform::Linux,
+        &format!("{TOKEN}\nsecond line\n"),
+        args,
+    )
+}
+
+fn read(path: PathBuf) -> String {
+    fs::read_to_string(path).unwrap()
+}
+
+#[test]
+fn login_on_linux_without_secret_tool_falls_back_to_the_file_store() {
+    let dir = TempDir::new("login-linux");
+    let http = myself_ok();
+    let token_path = dir.jat_dir().join("token.json");
+    let label = format!("plaintext file {}", token_path.display());
+    assert_eq!(
+        linux_login(&dir, &http, &LOGIN),
+        outcome(
+            0,
+            &format!(
+                "Logged in as Ann? Lee via https://acme.atlassian.net\nToken stored in {label}.\n{TIP}"
+            ),
+            &format!(
+                "{NOT_A_TERMINAL}warning: Secret Service keyring is not available \
+                 (secret-tool is not installed (package libsecret-tools)); stored the token in {label} instead.\n\
+                 warning: any program running as your user can read the token from {label} without asking you.\n"
+            ),
+        )
+    );
+    assert_eq!(
+        *http.calls.borrow(),
+        [(
+            DIRECT.to_string(),
+            Some((ACCOUNT.to_string(), TOKEN.to_string()))
+        )]
+    );
+    assert_eq!(
+        read(token_path),
+        format!("{{\"accounts\":{{\"{ACCOUNT}\":\"{TOKEN}\"}}}}\n")
+    );
+    assert_eq!(
+        read(dir.jat_dir().join("config.json")),
+        format!(
+            "{{\n  \"site\": \"acme.atlassian.net\",\n  \"email\": \"{ACCOUNT}\",\n  \
+             \"apiBase\": \"https://acme.atlassian.net\",\n  \"store\": \"file\",\n  \
+             \"silentRead\": true\n}}\n"
+        )
+    );
+}
+
+#[test]
+fn login_on_mac_stores_in_the_keychain_and_only_trusts_no_app_by_default() {
+    for (extra, trust, silent_read) in [
+        (None, " -T \"\"", false),
+        (Some("--allow-silent-read"), "", true),
+    ] {
+        let dir = TempDir::new("login-mac");
+        let runner = ScriptedRunner::new(vec![exited(44), exited(0), exited(0)]);
+        let mut args = LOGIN.to_vec();
+        args.extend(extra);
+        let (code, out, err) = run_full(
+            &dir.0,
+            &runner,
+            &myself_ok(),
+            Platform::Mac,
+            &format!("{TOKEN}\n"),
+            &args,
+        );
+        assert_eq!(code, 0);
+        assert_eq!(
+            out,
+            format!(
+                "Logged in as Ann? Lee via https://acme.atlassian.net\nToken stored in macOS Keychain.\n{TIP}"
+            )
+        );
+        let warning = if silent_read {
+            "warning: any program running as your user can read the token from macOS Keychain without asking you.\n"
+        } else {
+            ""
+        };
+        assert_eq!(err, format!("{NOT_A_TERMINAL}{warning}"));
+        let calls = runner.calls.borrow();
+        assert_eq!(
+            calls[1].stdin.as_deref(),
+            Some(
+                format!(
+                    "add-generic-password -s \"jat-jira-token\" -a \"{ACCOUNT}\"{trust} -w \"{TOKEN}\"\n"
+                )
+                .as_str()
+            )
+        );
+        let config = read(dir.jat_dir().join("config.json"));
+        assert!(config.contains("\"store\": \"keychain\""), "{config}");
+        assert!(
+            config.contains(&format!("\"silentRead\": {silent_read}")),
+            "{config}"
+        );
+    }
+}
+
+#[test]
+fn login_falls_back_to_the_gateway_when_the_site_rejects_the_token() {
+    let dir = TempDir::new("login-gateway");
+    let gateway = "https://api.atlassian.com/ex/jira/abc%2F1%20x";
+    let http = FakeHttp::default()
+        .with(DIRECT, 401, "")
+        .with(TENANT, 200, r#"{"cloudId":"abc/1 x"}"#)
+        .with(&format!("{gateway}/rest/api/3/myself"), 200, "{}");
+    let (code, out, _) = linux_login(&dir, &http, &LOGIN);
+    assert_eq!(code, 0);
+    assert!(
+        out.starts_with(&format!("Logged in as {ACCOUNT} via {gateway}\n")),
+        "{out}"
+    );
+    let calls = http.calls.borrow();
+    assert_eq!(calls[1], (TENANT.to_string(), None));
+    assert_eq!(calls[2].1, Some((ACCOUNT.to_string(), TOKEN.to_string())));
+    assert!(
+        read(dir.jat_dir().join("config.json")).contains(&format!("\"apiBase\": \"{gateway}\""))
+    );
+}
+
+#[test]
+fn login_http_failures_exit_1_without_storing_anything() {
+    let gateway = "https://api.atlassian.com/ex/jira/c1/rest/api/3/myself";
+    let cases = [
+        (
+            FakeHttp::default().with(DIRECT, 500, "{}"),
+            "jat: GET https://acme.atlassian.net/rest/api/3/myself -> HTTP 500\n".to_string(),
+        ),
+        (
+            FakeHttp::default()
+                .with(DIRECT, 403, "")
+                .with(TENANT, 404, ""),
+            "jat: Could not resolve cloudId for acme.atlassian.net (HTTP 404)\n".to_string(),
+        ),
+        (
+            FakeHttp::default()
+                .with(DIRECT, 403, "")
+                .with(TENANT, 200, r#"{"cloudId":""}"#),
+            "jat: Could not resolve cloudId for acme.atlassian.net\n".to_string(),
+        ),
+        (
+            FakeHttp::default()
+                .with(DIRECT, 401, "")
+                .with(TENANT, 200, r#"{"cloudId":"c1"}"#)
+                .with(gateway, 403, ""),
+            "jat: Token rejected. Check the email, the token, and that it has scopes \
+             read:jira-work and read:jira-user\n"
+                .to_string(),
+        ),
+        (
+            FakeHttp::default(),
+            format!("jat: unexpected GET {DIRECT}\n"),
+        ),
+    ];
+    for (http, expected) in cases {
+        let dir = TempDir::new("login-http-fail");
+        let runner = ScriptedRunner::default();
+        let result = run_full(
+            &dir.0,
+            &runner,
+            &http,
+            Platform::Linux,
+            &format!("{TOKEN}\n"),
+            &LOGIN,
+        );
+        assert_eq!(
+            result,
+            outcome(1, "", &format!("{NOT_A_TERMINAL}{expected}"))
+        );
+        assert!(runner.calls.borrow().is_empty());
+        assert!(!dir.jat_dir().exists());
+    }
+}
+
+#[test]
+fn login_checks_site_email_and_token_like_node() {
+    let dir = TempDir::new("login-input");
+    let http = myself_ok();
+    let site_error = "jat: --site must look like <name>.atlassian.net\n";
+    for args in [
+        &["auth", "login", "--site", "example.com", "--email", ACCOUNT][..],
+        &["auth", "login", "--email", ACCOUNT],
+        &[
+            "auth",
+            "login",
+            "--site",
+            "a_b.atlassian.net",
+            "--email",
+            ACCOUNT,
+        ],
+    ] {
+        assert_eq!(linux_login(&dir, &http, args), outcome(1, "", site_error));
+    }
+    for email in [
+        "",
+        "me",
+        "me@example",
+        "me@ex ample.com",
+        "a@b@c.com",
+        "\"me\"@x.com",
+        "me@.com.",
+    ] {
+        let args = [
+            "auth",
+            "login",
+            "--site",
+            "acme.atlassian.net",
+            "--email",
+            email,
+        ];
+        assert_eq!(
+            linux_login(&dir, &http, &args),
+            outcome(1, "", "jat: --email is required\n"),
+            "{email}"
+        );
+    }
+    let runner = ScriptedRunner::default();
+    assert_eq!(
+        run_full(&dir.0, &runner, &http, Platform::Linux, "  \nx\n", &LOGIN),
+        outcome(1, "", &format!("{NOT_A_TERMINAL}jat: Empty token\n"))
+    );
+    assert!(http.calls.borrow().is_empty());
+}
+
+#[test]
+fn login_normalises_the_site_and_trims_the_email() {
+    let dir = TempDir::new("login-normalise");
+    let http = myself_ok();
+    let args = [
+        "auth",
+        "login",
+        "--site",
+        "https://Acme.Atlassian.net/jira/software",
+        "--email",
+        "  me@example.com ",
+    ];
+    assert_eq!(linux_login(&dir, &http, &args).0, 0);
+    assert_eq!(http.urls(), [DIRECT]);
+    assert!(read(dir.jat_dir().join("config.json")).contains("\"email\": \"me@example.com\""));
+}
+
+#[test]
+fn login_removes_the_previous_token_when_the_account_changes() {
+    let dir = TempDir::new("login-previous");
+    fs::create_dir_all(dir.jat_dir()).unwrap();
+    fs::write(
+        dir.jat_dir().join("config.json"),
+        r#"{"site":"acme.atlassian.net","email":"old@example.com","apiBase":"https://acme.atlassian.net","store":"file"}"#,
+    )
+    .unwrap();
+    fs::write(
+        dir.jat_dir().join("token.json"),
+        "{\"accounts\":{\"old@example.com\":\"old-token\"}}\n",
+    )
+    .unwrap();
+    assert_eq!(linux_login(&dir, &myself_ok(), &LOGIN).0, 0);
+    assert_eq!(
+        read(dir.jat_dir().join("token.json")),
+        format!("{{\"accounts\":{{\"{ACCOUNT}\":\"{TOKEN}\"}}}}\n")
+    );
+}
+
+#[test]
+fn login_ignores_a_previous_store_it_cannot_clean() {
+    let dir = TempDir::new("login-previous-unknown");
+    dir.write_config(Some("nope"), None);
+    let (code, _, err) = linux_login(&dir, &myself_ok(), &LOGIN);
+    assert_eq!(code, 0, "{err}");
+    assert!(read(dir.jat_dir().join("config.json")).contains("\"store\": \"file\""));
+}
+
+#[test]
+fn login_on_windows_accepts_allow_silent_read_and_always_warns() {
+    let dir = TempDir::new("login-windows");
+    let runner = ScriptedRunner::default();
+    for extra in [None, Some("--allow-silent-read")] {
+        let mut args = LOGIN.to_vec();
+        args.extend(extra);
+        *runner.results.borrow_mut() = VecDeque::from([Ok(RunResult {
+            code: Some(0),
+            stdout: "0a0b\n".to_string(),
+            stderr: String::new(),
+        })]);
+        let (code, _, err) = run_full(
+            &dir.0,
+            &runner,
+            &myself_ok(),
+            Platform::Windows,
+            &format!("{TOKEN}\n"),
+            &args,
+        );
+        assert_eq!(code, 0, "{err}");
+        assert!(err.ends_with("without asking you.\n"), "{err}");
+        assert!(read(dir.jat_dir().join("config.json")).contains("\"store\": \"dpapi\""));
+    }
 }

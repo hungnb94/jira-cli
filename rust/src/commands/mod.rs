@@ -14,7 +14,7 @@ pub struct Command {
 pub const COMMANDS: &[Command] = &[
     Command {
         path: &["auth", "login"],
-        run: None,
+        run: Some(auth::login),
     },
     Command {
         path: &["auth", "status"],
