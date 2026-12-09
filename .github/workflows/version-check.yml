@@ -1,8 +1,8 @@
 name: Version Check
 
 # Developers bump `version` in package.json (and rust/Cargo.toml to match) inside
-# their PR. This gate checks that bump against the latest release and writes the result, with the suggested bump,
-# to the job summary.
+# their PR. This gate checks that bump against the latest release and writes the
+# result, with the suggested bump, to the job summary.
 #
 # pull_request, not pull_request_target: GitHub blocks pull_request_target on public
 # repos by default. The job still checks out the base branch, because the script
