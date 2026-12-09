@@ -1,7 +1,7 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
-use jat::config::{Config, config_dir, config_path, load_config};
+use jat::config::{Config, config_dir, config_path, home_dir, load_config, save_config};
 
 fn env(vars: &[(&str, &str)]) -> impl Fn(&str) -> Option<OsString> {
     let vars: Vec<(String, OsString)> = vars
@@ -117,4 +117,71 @@ fn ignores_keys_it_does_not_know() {
 fn broken_json_is_an_error() {
     let error = load_config(&fixture("config-broken.json")).unwrap_err();
     assert!(error.to_string().contains("config-broken.json"), "{error}");
+}
+
+fn temp_dir(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("jat-config-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    dir
+}
+
+fn full_config() -> Config {
+    Config {
+        site: "acme.atlassian.net".to_string(),
+        email: "me@example.com".to_string(),
+        api_base: "https://acme.atlassian.net".to_string(),
+        store: Some("file".to_string()),
+        silent_read: Some(false),
+    }
+}
+
+#[test]
+fn save_config_writes_json_stringify_with_two_spaces_in_node_key_order() {
+    let dir = temp_dir("full");
+    let path = dir.join("nested").join("config.json");
+    save_config(&path, &full_config()).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(&path).unwrap(),
+        "{\n  \"site\": \"acme.atlassian.net\",\n  \"email\": \"me@example.com\",\n  \"apiBase\": \"https://acme.atlassian.net\",\n  \"store\": \"file\",\n  \"silentRead\": false\n}\n"
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn save_config_leaves_out_unset_optional_keys_like_node() {
+    let dir = temp_dir("minimal");
+    let path = dir.join("config.json");
+    let config = Config {
+        store: None,
+        silent_read: None,
+        ..full_config()
+    };
+    save_config(&path, &config).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(&path).unwrap(),
+        "{\n  \"site\": \"acme.atlassian.net\",\n  \"email\": \"me@example.com\",\n  \"apiBase\": \"https://acme.atlassian.net\"\n}\n"
+    );
+    assert_eq!(load_config(&path).unwrap(), Some(config));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn save_config_makes_a_private_dir_and_a_private_new_file() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = temp_dir("modes");
+    let path = dir.join("jat").join("config.json");
+    save_config(&path, &full_config()).unwrap();
+    let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode(&dir.join("jat")), 0o700);
+    assert_eq!(mode(&path), 0o600);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn home_dir_reads_the_platform_home_variable() {
+    let name = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    assert_eq!(home_dir(env(&[(name, "/home/me")])), Some(home()));
+    assert_eq!(home_dir(env(&[(name, "")])), None);
+    assert_eq!(home_dir(env(&[])), None);
 }
