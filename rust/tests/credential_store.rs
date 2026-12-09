@@ -9,6 +9,7 @@ use jat::credential_store::dpapi::DpapiStore;
 use jat::credential_store::file::FileStore;
 use jat::credential_store::json_file::AccountFile;
 use jat::credential_store::keychain::KeychainStore;
+use jat::credential_store::secret_service::SecretServiceStore;
 use jat::credential_store::{CredentialStore, StoreError};
 use jat::ctx::{Invocation, RunResult, Runner};
 
@@ -547,5 +548,124 @@ fn dpapi_reports_powershell_failures_like_node() {
         Err(failed(
             "Could not decrypt the token (PowerShell exit 1); it only works for the Windows user who ran jat auth login. Run: jat auth login"
         ))
+    );
+}
+
+fn not_found() -> io::Result<RunResult> {
+    Err(io::Error::new(io::ErrorKind::NotFound, "not found"))
+}
+
+fn unavailable(message: &str) -> StoreError {
+    StoreError::Unavailable(message.to_string())
+}
+
+fn lookup() -> Invocation {
+    call(
+        "secret-tool",
+        &["lookup", "service", "jat-jira-token", "account", ACCOUNT],
+        None,
+        Some(120_000),
+    )
+}
+
+#[test]
+fn secret_service_stores_the_token_on_stdin_and_checks_it_back() {
+    let runner = FakeRunner::new(vec![ok(""), ok("secret-token\n")]);
+    let store = SecretServiceStore::new(&runner);
+    assert_eq!(store.store(ACCOUNT, "secret-token", true), Ok(()));
+    assert_eq!(
+        runner.calls(),
+        vec![
+            call(
+                "secret-tool",
+                &[
+                    "store",
+                    "--label=jat Jira API token",
+                    "service",
+                    "jat-jira-token",
+                    "account",
+                    ACCOUNT
+                ],
+                Some("secret-token"),
+                Some(120_000)
+            ),
+            lookup(),
+        ]
+    );
+    assert_eq!(store.id(), "secret-service");
+    assert_eq!(store.label(), "Secret Service keyring");
+    assert!(store.silent_read(true));
+}
+
+#[test]
+fn secret_service_reads_has_and_clears_like_node() {
+    let runner = FakeRunner::new(vec![
+        ok("secret-token\n"),
+        code(1),
+        ok(""),
+        code(1),
+        ok("secret-token"),
+        ok(""),
+        ok("secret-token"),
+        code(3),
+    ]);
+    let store = SecretServiceStore::new(&runner);
+    assert_eq!(store.read(ACCOUNT), Ok("secret-token".to_string()));
+    let missing = failed(
+        "No token in the Secret Service keyring, or the keyring is locked or not running. Run: jat auth login",
+    );
+    assert_eq!(store.read(ACCOUNT), Err(missing));
+    assert_eq!(store.has(ACCOUNT), Ok(false));
+    assert_eq!(store.delete(ACCOUNT), Ok(false));
+    assert_eq!(store.delete(ACCOUNT), Ok(true));
+    assert_eq!(
+        store.delete(ACCOUNT),
+        Err(failed("secret-tool clear failed (exit 3)"))
+    );
+    let clear = call(
+        "secret-tool",
+        &["clear", "service", "jat-jira-token", "account", ACCOUNT],
+        None,
+        None,
+    );
+    assert_eq!(runner.calls()[5], clear);
+}
+
+#[test]
+fn secret_service_without_a_keyring_or_binary_is_unavailable() {
+    for stderr in [
+        "Cannot autolaunch D-Bus without X11 $DISPLAY",
+        "The name org.freedesktop.secrets was not provided by any .service files",
+        "COULD NOT CONNECT: no such file or directory",
+    ] {
+        let runner = FakeRunner::new(vec![exit(Some(1), "", stderr)]);
+        assert_eq!(
+            SecretServiceStore::new(&runner).store(ACCOUNT, "secret-token", true),
+            Err(unavailable("no keyring daemon is running")),
+            "{stderr}"
+        );
+    }
+    let runner = FakeRunner::new(vec![not_found()]);
+    assert_eq!(
+        SecretServiceStore::new(&runner).has(ACCOUNT),
+        Err(unavailable(
+            "secret-tool is not installed (package libsecret-tools)"
+        ))
+    );
+}
+
+#[test]
+fn secret_service_other_store_failures_ask_to_unlock_the_keyring() {
+    let runner = FakeRunner::new(vec![exit(Some(1), "", "Cancelled by user")]);
+    assert_eq!(
+        SecretServiceStore::new(&runner).store(ACCOUNT, "secret-token", true),
+        Err(failed(
+            "secret-tool store failed (exit 1); unlock the keyring and accept its prompt, then log in again"
+        ))
+    );
+    let runner = FakeRunner::new(vec![ok(""), ok("other")]);
+    assert_eq!(
+        SecretServiceStore::new(&runner).store(ACCOUNT, "secret-token", true),
+        Err(failed("the keyring did not store the token"))
     );
 }
