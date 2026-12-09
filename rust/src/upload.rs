@@ -31,7 +31,10 @@ pub fn open_upload_files(paths: &[String]) -> Result<Vec<UploadFile>, String> {
                     format!("File not found: {path}")
                 }
                 ErrorKind::PermissionDenied => format!("Cannot read {path}: EACCES"),
-                _ => format!("Cannot read {path}: {error}"),
+                _ => match error.raw_os_error().and_then(errno_name) {
+                    Some(code) => format!("Cannot read {path}: {code}"),
+                    None => format!("Cannot read {path}: {error}"),
+                },
             })?;
             if !info.is_file() {
                 return Err(format!("Not a regular file: {path}"));
@@ -46,6 +49,40 @@ pub fn open_upload_files(paths: &[String]) -> Result<Vec<UploadFile>, String> {
             })
         })
         .collect()
+}
+
+/// Node reports stat failures by errno name (`error.code`), so name the codes stat can return.
+#[cfg(unix)]
+fn errno_name(code: i32) -> Option<&'static str> {
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    const TABLE: &[(i32, &str)] = &[
+        (1, "EPERM"),
+        (5, "EIO"),
+        (12, "ENOMEM"),
+        (13, "EACCES"),
+        (36, "ENAMETOOLONG"),
+        (40, "ELOOP"),
+        (75, "EOVERFLOW"),
+    ];
+    #[cfg(not(any(target_os = "linux", target_os = "android")))]
+    const TABLE: &[(i32, &str)] = &[
+        (1, "EPERM"),
+        (5, "EIO"),
+        (12, "ENOMEM"),
+        (13, "EACCES"),
+        (62, "ELOOP"),
+        (63, "ENAMETOOLONG"),
+        (84, "EOVERFLOW"),
+    ];
+    TABLE
+        .iter()
+        .find(|(raw, _)| *raw == code)
+        .map(|(_, name)| *name)
+}
+
+#[cfg(not(unix))]
+fn errno_name(_code: i32) -> Option<&'static str> {
+    None
 }
 
 fn upload_error_cause(status: u16, key: &str, detail: Option<&str>) -> Option<String> {

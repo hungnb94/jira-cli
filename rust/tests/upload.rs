@@ -189,3 +189,15 @@ fn passes_other_errors_through_unchanged() {
         "socket hang up"
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn names_a_stat_failure_by_its_errno_code() {
+    let dir = TempDir::new();
+    std::os::unix::fs::symlink(dir.path("loop.log"), dir.path("loop.log")).unwrap();
+    let path = dir.path("loop.log");
+    assert_eq!(
+        message(open_upload_files(std::slice::from_ref(&path))),
+        format!("Cannot read {path}: ELOOP")
+    );
+}
