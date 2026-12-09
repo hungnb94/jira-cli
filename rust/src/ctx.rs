@@ -1,5 +1,6 @@
 use std::io::{self, BufRead, Read, Write};
 use std::process::{Command, Stdio};
+use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -66,13 +67,26 @@ pub struct Ctx<'a> {
 pub struct ProcessRunner;
 
 const POLL_INTERVAL: Duration = Duration::from_millis(10);
+/// A grandchild can keep the pipes open after the child is killed, so output reads stop here.
+const DRAIN_AFTER_KILL: Duration = Duration::from_millis(500);
 
-fn drain(mut source: impl Read + Send + 'static) -> thread::JoinHandle<String> {
+fn drain(mut source: impl Read + Send + 'static) -> mpsc::Receiver<String> {
+    let (sender, receiver) = mpsc::channel();
     thread::spawn(move || {
         let mut bytes = Vec::new();
         let _ = source.read_to_end(&mut bytes);
-        String::from_utf8_lossy(&bytes).into_owned()
-    })
+        let _ = sender.send(String::from_utf8_lossy(&bytes).into_owned());
+    });
+    receiver
+}
+
+fn collect(output: &mpsc::Receiver<String>, killed_at: Option<Instant>) -> String {
+    match killed_at {
+        None => output.recv().unwrap_or_default(),
+        Some(killed_at) => output
+            .recv_timeout((killed_at + DRAIN_AFTER_KILL).saturating_duration_since(Instant::now()))
+            .unwrap_or_default(),
+    }
 }
 
 impl Runner for ProcessRunner {
@@ -94,19 +108,20 @@ impl Runner for ProcessRunner {
             .map(|ms| Instant::now() + Duration::from_millis(ms));
         let status = loop {
             if let Some(status) = child.try_wait()? {
-                break Some(status);
+                break Ok(status);
             }
             if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
                 let _ = child.kill();
                 let _ = child.wait();
-                break None;
+                break Err(Instant::now());
             }
             thread::sleep(POLL_INTERVAL);
         };
+        let killed_at = status.err();
         Ok(RunResult {
-            code: status.and_then(|status| status.code()),
-            stdout: stdout.join().unwrap_or_default(),
-            stderr: stderr.join().unwrap_or_default(),
+            code: status.ok().and_then(|status| status.code()),
+            stdout: collect(&stdout, killed_at),
+            stderr: collect(&stderr, killed_at),
         })
     }
 }
@@ -142,6 +157,13 @@ mod tests {
     #[test]
     fn a_timed_out_child_has_no_exit_code() {
         assert_eq!(sh("exec sleep 5", None, Some(100)).code, None);
+    }
+
+    #[test]
+    fn a_grandchild_holding_the_pipes_does_not_block_the_timeout() {
+        let started = Instant::now();
+        assert_eq!(sh("sleep 5 & sleep 5", None, Some(100)).code, None);
+        assert!(started.elapsed() < Duration::from_secs(3));
     }
 
     #[test]
