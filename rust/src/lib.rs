@@ -6,6 +6,7 @@ pub mod ctx;
 pub mod format;
 pub mod hidden_input;
 pub mod http;
+pub mod jira_client;
 pub mod safe_name;
 pub mod usage;
 
