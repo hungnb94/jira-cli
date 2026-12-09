@@ -2,7 +2,7 @@ use std::io;
 
 use jat::args::{self, ParsedArgs};
 use jat::commands::{self, Command};
-use jat::ctx::{Ctx, Http, HttpResponse, Invocation, Platform, RunResult, Runner};
+use jat::ctx::{Ctx, Http, Invocation, Platform, RawResponse, Request, RunResult, Runner};
 
 struct NoRunner;
 
@@ -15,7 +15,7 @@ impl Runner for NoRunner {
 struct NoHttp;
 
 impl Http for NoHttp {
-    fn get(&self, _url: &str, _basic: Option<(&str, &str)>) -> Result<HttpResponse, String> {
+    fn send(&self, _request: &Request) -> Result<RawResponse, String> {
         unreachable!("dispatch must not call HTTP")
     }
 }

@@ -30,8 +30,64 @@ pub struct HttpResponse {
     pub body: String,
 }
 
+pub struct Request<'a> {
+    pub method: &'a str,
+    pub url: &'a str,
+    pub basic: Option<(&'a str, &'a str)>,
+    pub accept: &'a str,
+}
+
+/// Redirects come back as plain responses; the caller decides whether to follow them.
+pub struct RawResponse {
+    pub status: u16,
+    pub headers: Vec<(String, String)>,
+    pub body: Box<dyn Read>,
+}
+
+impl RawResponse {
+    pub fn header(&self, name: &str) -> Option<&str> {
+        self.headers
+            .iter()
+            .find(|(key, _)| key.eq_ignore_ascii_case(name))
+            .map(|(_, value)| value.as_str())
+    }
+}
+
+/// Same cap as ureq's `read_to_string`, which `get` used before `send` existed.
+const MAX_GET_BODY: u64 = 10 * 1024 * 1024;
+
 pub trait Http {
-    fn get(&self, url: &str, basic: Option<(&str, &str)>) -> Result<HttpResponse, String>;
+    fn send(&self, request: &Request) -> Result<RawResponse, String>;
+
+    fn get(&self, url: &str, basic: Option<(&str, &str)>) -> Result<HttpResponse, String> {
+        let response = self.send(&Request {
+            method: "GET",
+            url,
+            basic,
+            accept: "application/json",
+        })?;
+        let status = response.status;
+        if (300..400).contains(&status) {
+            return Err(format!(
+                "GET {url} redirected (HTTP {status}); redirects are not followed"
+            ));
+        }
+        let mut bytes = Vec::new();
+        response
+            .body
+            .take(MAX_GET_BODY + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|error| format!("GET {url} failed: {error}"))?;
+        if bytes.len() as u64 > MAX_GET_BODY {
+            return Err(format!(
+                "GET {url} failed: body exceeds {MAX_GET_BODY} bytes"
+            ));
+        }
+        Ok(HttpResponse {
+            status,
+            body: String::from_utf8_lossy(&bytes).into_owned(),
+        })
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -123,6 +179,92 @@ impl Runner for ProcessRunner {
             stdout: collect(&stdout, killed_at),
             stderr: collect(&stderr, killed_at),
         })
+    }
+}
+
+#[cfg(test)]
+mod http_tests {
+    use std::cell::RefCell;
+
+    use super::*;
+
+    type Seen = (String, String, Option<(String, String)>, String);
+
+    struct OneResponse {
+        status: u16,
+        body: &'static str,
+        seen: RefCell<Vec<Seen>>,
+    }
+
+    impl Http for OneResponse {
+        fn send(&self, request: &Request) -> Result<RawResponse, String> {
+            self.seen.borrow_mut().push((
+                request.method.to_string(),
+                request.url.to_string(),
+                request
+                    .basic
+                    .map(|(user, pass)| (user.to_string(), pass.to_string())),
+                request.accept.to_string(),
+            ));
+            Ok(RawResponse {
+                status: self.status,
+                headers: vec![("Content-Type".to_string(), "application/json".to_string())],
+                body: Box::new(io::Cursor::new(self.body.as_bytes())),
+            })
+        }
+    }
+
+    fn respond(status: u16, body: &'static str) -> OneResponse {
+        OneResponse {
+            status,
+            body,
+            seen: RefCell::default(),
+        }
+    }
+
+    #[test]
+    fn get_sends_a_json_get_and_returns_the_body() {
+        let http = respond(404, "{}");
+        assert_eq!(
+            http.get("https://a.atlassian.net/x", Some(("me", "tok"))),
+            Ok(HttpResponse {
+                status: 404,
+                body: "{}".to_string()
+            })
+        );
+        assert_eq!(
+            http.seen.borrow()[0],
+            (
+                "GET".to_string(),
+                "https://a.atlassian.net/x".to_string(),
+                Some(("me".to_string(), "tok".to_string())),
+                "application/json".to_string()
+            )
+        );
+    }
+
+    #[test]
+    fn get_refuses_redirects() {
+        assert_eq!(
+            respond(302, "").get("https://a.atlassian.net/x", None),
+            Err(
+                "GET https://a.atlassian.net/x redirected (HTTP 302); redirects are not followed"
+                    .to_string()
+            )
+        );
+    }
+
+    #[test]
+    fn headers_are_looked_up_without_case() {
+        let response = respond(200, "").send(&Request {
+            method: "GET",
+            url: "u",
+            basic: None,
+            accept: "*/*",
+        });
+        let response = response.ok().unwrap();
+        assert_eq!(response.header("content-type"), Some("application/json"));
+        assert_eq!(response.header("location"), None);
     }
 }
 

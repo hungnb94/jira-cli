@@ -144,27 +144,28 @@ fn parse_errors_match_the_node_messages() {
 
 #[test]
 fn values_and_positionals_follow_node_parse_args() {
-    let not_available = "jat: 'get' is not available in the Rust build yet\n";
+    let bad_max_size = "jat: --max-size must be a positive number of MB\n";
     for args in [
-        &["get", "PROJ-1", "--out=-dir"][..],
-        &["get", "PROJ-1", "--out="],
-        &["get", "PROJ-1", "--out", "-"],
-        &["get", "--", "--version"],
-        &["get", "-"],
+        &["get", "PROJ-1", "--out=-dir", "--max-size=0"][..],
+        &["get", "PROJ-1", "--out=", "--max-size=0"],
+        &["get", "PROJ-1", "--out", "-", "--max-size=0"],
     ] {
-        assert_outcome(args, 1, "", not_available);
+        assert_outcome(args, 1, "", bad_max_size);
     }
+    assert_outcome(
+        &["get", "--", "--version"],
+        1,
+        "",
+        "jat: Invalid Jira key: --VERSION\n",
+    );
+    assert_outcome(&["get", "-"], 1, "", "jat: Invalid Jira key: -\n");
     let version = format!("{}\n", env!("CARGO_PKG_VERSION"));
     assert_outcome(&["-hV"], 0, &version, "");
 }
 
 #[test]
 fn commands_not_ported_yet_exit_1_with_one_line() {
-    let cases: [(&[&str], &str); 3] = [
-        (&["list", "PROJ-1", "--json"], "list"),
-        (&["get", "PROJ-1", "--out", "dir", "--max-size", "5"], "get"),
-        (&["upload", "PROJ-1", "a.txt", "b.txt"], "upload"),
-    ];
+    let cases: [(&[&str], &str); 1] = [(&["upload", "PROJ-1", "a.txt", "b.txt"], "upload")];
     for (args, command) in cases {
         let err = format!("jat: '{command}' is not available in the Rust build yet\n");
         assert_outcome(args, 1, "", &err);

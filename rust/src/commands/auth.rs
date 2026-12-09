@@ -1,67 +1,13 @@
-use std::ffi::OsString;
-use std::path::PathBuf;
-
+use super::shared::{Session, config_path, fail, printable, session, store_deps};
 use crate::args::ParsedArgs;
 use crate::config::{self, Config};
-use crate::credential_store::{self, BoxedStore, CredentialStore, LEGACY_STORE, StoreDeps};
+use crate::credential_store::{self, CredentialStore, LEGACY_STORE, StoreDeps};
 use crate::ctx::{Ctx, Http, HttpResponse};
 use crate::hidden_input::prompt_hidden;
 
 const SKILL_HINT: &str =
     "Tip: add the agent skill with: npx skills add hungnb94/jira-cli --skill jira-attachments";
 const TOKEN_REJECTED: &str = "Token rejected. Check the email, the token, and that it has scopes read:jira-work and read:jira-user";
-
-struct Session<'a> {
-    config: Config,
-    store: BoxedStore<'a>,
-}
-
-fn os_env<'a>(ctx: &'a Ctx) -> impl Fn(&str) -> Option<OsString> + 'a {
-    move |name| (ctx.env)(name).map(OsString::from)
-}
-
-/// Never falls back to an empty home: that would put the config and token under the cwd.
-fn home_unless_overridden(ctx: &Ctx, overrides: &[&str]) -> Result<PathBuf, String> {
-    if overrides
-        .iter()
-        .any(|name| (ctx.env)(name).is_some_and(|value| !value.is_empty()))
-    {
-        return Ok(PathBuf::new());
-    }
-    let name = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
-    config::home_dir(os_env(ctx))
-        .ok_or_else(|| format!("cannot find the home directory; set {name}"))
-}
-
-fn store_deps<'a>(ctx: &Ctx<'a>) -> Result<StoreDeps<'a>, String> {
-    let home = home_unless_overridden(ctx, &["XDG_CONFIG_HOME"])?;
-    Ok(StoreDeps {
-        runner: ctx.runner,
-        dir: config::config_dir(os_env(ctx), &home),
-        system_root: (ctx.env)("SystemRoot"),
-    })
-}
-
-fn config_path(ctx: &Ctx) -> Result<PathBuf, String> {
-    let home = home_unless_overridden(ctx, &["JAT_CONFIG", "XDG_CONFIG_HOME"])?;
-    Ok(config::config_path(os_env(ctx), &home))
-}
-
-/// `Ok(None)` means not logged in.
-fn session<'a>(ctx: &Ctx<'a>) -> Result<Option<Session<'a>>, String> {
-    let Some(config) =
-        config::load_config(&config_path(ctx)?).map_err(|error| error.to_string())?
-    else {
-        return Ok(None);
-    };
-    let store = credential_store::configured_store(&config, &store_deps(ctx)?)?;
-    Ok(Some(Session { config, store }))
-}
-
-fn fail(ctx: &mut Ctx, message: &str) -> i32 {
-    let _ = writeln!(ctx.err, "jat: {message}");
-    1
-}
 
 pub fn status(_args: &ParsedArgs, ctx: &mut Ctx) -> i32 {
     let Session { config, store } = match session(ctx) {
@@ -228,13 +174,6 @@ fn is_email(email: &str) -> bool {
         && domain
             .char_indices()
             .any(|(i, c)| c == '.' && i > 0 && i + 1 < domain.len())
-}
-
-/// Replaces control characters like `printable` in `src/safe-name.ts`.
-fn printable(text: &str) -> String {
-    text.chars()
-        .map(|c| if c.is_control() { '?' } else { c })
-        .collect()
 }
 
 /// Same escaping as JavaScript's `encodeURIComponent`.

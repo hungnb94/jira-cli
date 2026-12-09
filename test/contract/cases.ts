@@ -20,7 +20,7 @@ file as the fallback when no keyring is running).
 Add the agent skill (Claude Code, Cursor, Codex …): npx skills add hungnb94/jira-cli --skill jira-attachments
 `;
 
-export const RUST_PORTED: readonly string[] = ['version', 'help', 'unknown-command', 'unknown-option', 'auth', 'auth status', 'auth logout'];
+export const RUST_PORTED: readonly string[] = ['version', 'help', 'unknown-command', 'unknown-option', 'auth', 'auth status', 'auth logout', 'list', 'get'];
 
 export interface Case {
   command: string;
@@ -91,6 +91,12 @@ export const CASES: Case[] = [
     expect: { code: 1, out: '', err },
   })),
 
+  ...(['list', 'get'] as const).map((command): Case => ({
+    command,
+    name: 'not logged in exits 1',
+    args: [command, 'PROJ-1'],
+    expect: { code: 1, out: '', err: 'jat: Not logged in. Run: jat auth login --site <name>.atlassian.net --email <email>\n' },
+  })),
   { command: 'auth status', name: 'not logged in exits 1', args: ['auth', 'status'], expect: { code: 1, out: 'Not logged in.\n', err: '' } },
   { command: 'auth logout', name: 'not logged in exits 0', args: ['auth', 'logout'], expect: { code: 0, out: 'Not logged in.\n', err: '' } },
   ...(['status', 'logout'] as const).map((sub): Case => ({

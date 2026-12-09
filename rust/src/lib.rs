@@ -3,8 +3,12 @@ pub mod commands;
 pub mod config;
 pub mod credential_store;
 pub mod ctx;
+pub mod download;
+pub mod format;
 pub mod hidden_input;
 pub mod http;
+pub mod jira_client;
+pub mod safe_name;
 pub mod usage;
 
 use std::io::{self, IsTerminal, Write};
