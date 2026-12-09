@@ -1,4 +1,5 @@
 pub mod account;
+pub mod dpapi;
 pub mod file;
 pub mod json_file;
 pub mod keychain;

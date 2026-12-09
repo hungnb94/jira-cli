@@ -5,6 +5,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use jat::credential_store::account::assert_safe;
+use jat::credential_store::dpapi::DpapiStore;
 use jat::credential_store::file::FileStore;
 use jat::credential_store::json_file::AccountFile;
 use jat::credential_store::keychain::KeychainStore;
@@ -444,4 +445,107 @@ fn keychain_rejects_unsafe_values_before_running_security() {
         Err(failed("account contains unsupported characters"))
     );
     assert!(runner.calls().is_empty());
+}
+
+const POWERSHELL: &str = r"D:\Win\System32\WindowsPowerShell\v1.0\powershell.exe";
+const PROTECT: &str = "$plain = [Console]::In.ReadToEnd().Trim(); $secure = ConvertTo-SecureString -String $plain -AsPlainText -Force; ConvertFrom-SecureString -SecureString $secure";
+const UNPROTECT: &str = "$blob = [Console]::In.ReadToEnd().Trim(); $secure = ConvertTo-SecureString -String $blob; [System.Net.NetworkCredential]::new(\"\", $secure).Password";
+
+fn powershell(script: &str, stdin: &str) -> Invocation {
+    call(
+        POWERSHELL,
+        &[
+            "-NoLogo",
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            script,
+        ],
+        Some(stdin),
+        Some(30_000),
+    )
+}
+
+#[test]
+fn dpapi_encrypts_through_powershell_stdin_into_token_dpapi_json() {
+    let dir = TempDir::new("dpapi-store");
+    let runner = FakeRunner::new(vec![ok("01aBc\r\n"), ok("secret-token\r\n")]);
+    let store = DpapiStore::new(&runner, &dir.0, Some(r"D:\Win"));
+    assert_eq!(store.store(ACCOUNT, "secret-token", true), Ok(()));
+    assert_eq!(
+        fs::read_to_string(dir.0.join("token.dpapi.json")).unwrap(),
+        "{\"accounts\":{\"me@example.com\":\"01aBc\"}}\n"
+    );
+    assert_eq!(store.has(ACCOUNT), Ok(true));
+    assert_eq!(store.read(ACCOUNT), Ok("secret-token".to_string()));
+    assert_eq!(
+        runner.calls(),
+        vec![
+            powershell(PROTECT, "secret-token"),
+            powershell(UNPROTECT, "01aBc")
+        ]
+    );
+    assert_eq!(store.delete(ACCOUNT), Ok(true));
+    assert!(!dir.0.join("token.dpapi.json").exists());
+}
+
+#[test]
+fn dpapi_defaults_system_root_and_labels_the_file() {
+    let dir = TempDir::new("dpapi-default");
+    let runner = FakeRunner::new(vec![ok("00")]);
+    let store = DpapiStore::new(&runner, &dir.0, None);
+    assert_eq!(store.store(ACCOUNT, "secret-token", true), Ok(()));
+    assert_eq!(
+        runner.calls()[0].program,
+        r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe"
+    );
+    assert_eq!(store.id(), "dpapi");
+    assert_eq!(
+        store.label(),
+        format!(
+            "DPAPI-encrypted file {}",
+            dir.0.join("token.dpapi.json").display()
+        )
+    );
+    assert!(store.silent_read(true));
+}
+
+#[test]
+fn dpapi_treats_a_non_hex_blob_as_missing_without_running_powershell() {
+    let dir = TempDir::new("dpapi-bad-blob");
+    let path = dir.0.join("token.dpapi.json");
+    fs::write(&path, "{\"accounts\":{\"me@example.com\":\"zz; rm\"}}\n").unwrap();
+    let runner = FakeRunner::new(vec![]);
+    let store = DpapiStore::new(&runner, &dir.0, None);
+    assert_eq!(store.has(ACCOUNT), Ok(false));
+    assert_eq!(
+        store.read(ACCOUNT),
+        Err(failed(&format!(
+            "No token in {}. Run: jat auth login",
+            path.display()
+        )))
+    );
+    assert!(runner.calls().is_empty());
+}
+
+#[test]
+fn dpapi_reports_powershell_failures_like_node() {
+    let dir = TempDir::new("dpapi-fail");
+    let runner = FakeRunner::new(vec![ok("not hex"), exit(None, "", ""), ok("ab"), code(1)]);
+    let store = DpapiStore::new(&runner, &dir.0, None);
+    assert_eq!(
+        store.store(ACCOUNT, "secret-token", true),
+        Err(failed("PowerShell could not encrypt the token (exit 0)"))
+    );
+    assert_eq!(
+        store.store(ACCOUNT, "secret-token", true),
+        Err(failed("PowerShell could not encrypt the token (exit null)"))
+    );
+    assert_eq!(store.store(ACCOUNT, "secret-token", true), Ok(()));
+    assert_eq!(
+        store.read(ACCOUNT),
+        Err(failed(
+            "Could not decrypt the token (PowerShell exit 1); it only works for the Windows user who ran jat auth login. Run: jat auth login"
+        ))
+    );
 }
