@@ -121,6 +121,21 @@ fn ignores_non_string_values_and_missing_accounts_like_node() {
     }
 }
 
+#[test]
+fn array_and_string_accounts_use_index_keys_like_node_object_entries() {
+    let dir = TempDir::new("indexed");
+    let path = dir.0.join("token.json");
+    let file = AccountFile::new(&path);
+    fs::write(&path, "{\"accounts\":[\"first\",1,\"third\"]}").unwrap();
+    assert_eq!(file.get("0"), Ok(Some("first".to_string())));
+    assert_eq!(file.get("1"), Ok(None));
+    assert_eq!(file.get("2"), Ok(Some("third".to_string())));
+    fs::write(&path, "{\"accounts\":\"ab\"}").unwrap();
+    assert_eq!(file.get("0"), Ok(Some("a".to_string())));
+    assert_eq!(file.get("1"), Ok(Some("b".to_string())));
+    assert_eq!(file.get(ACCOUNT), Ok(None));
+}
+
 #[cfg(unix)]
 #[test]
 fn stores_the_token_in_a_0600_file_inside_a_0700_directory() {

@@ -87,12 +87,30 @@ struct Document {
 }
 
 fn parse(text: &str) -> Result<Accounts, serde_json::Error> {
-    // Node reads `data?.accounts ?? {}`, so any valid JSON without an accounts object is empty.
+    // Node runs `Object.entries(data?.accounts ?? {})`: arrays and strings give index keys,
+    // anything else that is not an object gives no entries.
     let value: Value = serde_json::from_str(text)?;
-    if !value.get("accounts").is_some_and(Value::is_object) {
-        return Ok(Accounts::default());
+    let mut accounts = Accounts::default();
+    match value.get("accounts") {
+        Some(Value::Object(_)) => {
+            return serde_json::from_str::<Document>(text).map(|document| document.accounts);
+        }
+        Some(Value::Array(items)) => {
+            for (index, item) in items.iter().enumerate() {
+                if let Value::String(item) = item {
+                    accounts.set(&index.to_string(), item);
+                }
+            }
+        }
+        // Splits by UTF-16 unit like JS; a lone surrogate half becomes U+FFFD.
+        Some(Value::String(text)) => {
+            for (index, unit) in text.encode_utf16().enumerate() {
+                accounts.set(&index.to_string(), &String::from_utf16_lossy(&[unit]));
+            }
+        }
+        _ => {}
     }
-    serde_json::from_str::<Document>(text).map(|document| document.accounts)
+    Ok(accounts)
 }
 
 fn remove_if_present(path: &Path) -> io::Result<()> {
