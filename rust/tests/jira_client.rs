@@ -233,6 +233,18 @@ fn follows_every_redirect_status_and_resolves_relative_locations() {
 }
 
 #[test]
+fn resolves_dot_segments_in_locations_like_new_url() {
+    let http = FakeHttp::default()
+        .redirect(&content("8"), "../../media/./8/../9?sig=1")
+        .reply(&format!("{API}/rest/api/3/media/9?sig=1"), 200, &[], "nine");
+    assert_eq!(body_of(client(&http).open_attachment("8")), "nine");
+    let http = FakeHttp::default()
+        .redirect(&content("6"), "/../../a/./b/..")
+        .reply(&format!("{API}/a/"), 200, &[], "six");
+    assert_eq!(body_of(client(&http).open_attachment("6")), "six");
+}
+
+#[test]
 fn refuses_redirects_to_hosts_outside_the_allowlist() {
     let http = FakeHttp::default().redirect(&content("2"), "https://evil.example.com/steal");
     assert_eq!(

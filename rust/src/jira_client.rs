@@ -164,14 +164,15 @@ fn has_scheme(location: &str) -> bool {
 
 fn resolve(base: &str, location: &str) -> String {
     let parts = split_url(base);
-    if has_scheme(location) {
+    if location.starts_with('?') {
+        return format!("{}{location}", without_query(base));
+    }
+    let joined = if has_scheme(location) {
         location.to_string()
     } else if location.starts_with("//") {
         format!("{}:{location}", parts.scheme)
     } else if location.starts_with('/') {
         format!("{}://{}{location}", parts.scheme, parts.authority)
-    } else if location.starts_with('?') {
-        format!("{}{location}", without_query(base))
     } else {
         let path = without_query(parts.rest);
         let directory = &path[..path.rfind('/').map_or(0, |at| at + 1)];
@@ -180,7 +181,39 @@ fn resolve(base: &str, location: &str) -> String {
             "{}://{}{directory}{location}",
             parts.scheme, parts.authority
         )
+    };
+    let parts = split_url(&joined);
+    let path_end = parts.rest.find(['?', '#']).unwrap_or(parts.rest.len());
+    let (path, tail) = parts.rest.split_at(path_end);
+    format!(
+        "{}://{}{}{tail}",
+        parts.scheme,
+        parts.authority,
+        remove_dot_segments(path)
+    )
+}
+
+/// RFC 3986 section 5.2.4, which `new URL` applies to every resolved path.
+fn remove_dot_segments(path: &str) -> String {
+    let mut output: Vec<&str> = Vec::new();
+    let segments: Vec<&str> = path.split('/').skip(1).collect();
+    for (index, segment) in segments.iter().enumerate() {
+        let last = index + 1 == segments.len();
+        match *segment {
+            "." => {}
+            ".." => {
+                output.pop();
+            }
+            other => {
+                output.push(other);
+                continue;
+            }
+        }
+        if last {
+            output.push("");
+        }
     }
+    format!("/{}", output.join("/"))
 }
 
 /// `HttpError` in `src/jira-client.ts`: origin and path only, never the query of a signed URL.
