@@ -93,3 +93,21 @@ describe('sums', () => {
     assert.throws(() => execFileSync('node', [script, 'sums', '--dir', dir], { stdio: 'pipe' }));
   });
 });
+
+describe('parseArgs', () => {
+  test('reads flag and value pairs', () => {
+    assert.deepEqual(pr.parseArgs(['--target', 't', '--bin', 'b']), { target: 't', bin: 'b' });
+  });
+
+  test('rejects a flag whose value is missing before the next flag', () => {
+    assert.throws(() => pr.parseArgs(['--target', '--bin', 'b']), /--target needs a value/);
+  });
+
+  test('rejects a trailing flag without a value', () => {
+    assert.throws(() => pr.parseArgs(['--bin', 'b', '--out']), /--out needs a value/);
+  });
+
+  test('rejects an argument that is not a flag', () => {
+    assert.throws(() => pr.parseArgs(['target', 't']), /Unexpected argument 'target'/);
+  });
+});

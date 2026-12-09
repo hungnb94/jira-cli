@@ -137,16 +137,22 @@ export function verifySums(dir) {
   }
 }
 
-function parseArgs(argv) {
+export function parseArgs(argv) {
   const args = {}
-  for (let i = 0; i < argv.length; i += 2) args[argv[i].replace(/^--/, '')] = argv[i + 1]
+  for (let i = 0; i < argv.length; i += 2) {
+    const flag = argv[i]
+    const value = argv[i + 1]
+    if (!flag.startsWith('--')) throw new Error(`Unexpected argument '${flag}'.`)
+    if (value === undefined || value.startsWith('--')) throw new Error(`${flag} needs a value.`)
+    args[flag.slice(2)] = value
+  }
   return args
 }
 
 function main() {
   const [command, ...rest] = process.argv.slice(2)
-  const args = parseArgs(rest)
   try {
+    const args = parseArgs(rest)
     if (command === 'pack') {
       for (const key of ['target', 'bin', 'out']) if (!args[key]) throw new Error(`pack needs --${key}.`)
       console.log(pack({ target: args.target, bin: resolve(args.bin), out: resolve(args.out) }))
