@@ -1,6 +1,7 @@
 pub mod args;
 pub mod commands;
 pub mod config;
+pub mod credential_store;
 pub mod ctx;
 pub mod usage;
 
