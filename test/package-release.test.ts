@@ -1,0 +1,95 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { chmodSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, test } from 'node:test';
+// @ts-expect-error plain ESM script without type declarations
+import * as pr from '../scripts/package-release.mjs';
+
+const script = new URL('../scripts/package-release.mjs', import.meta.url).pathname;
+
+function tempDir(): string {
+  return mkdtempSync(join(tmpdir(), 'package-release-'));
+}
+
+function fakeBinary(dir: string, name: string): string {
+  const path = join(dir, name);
+  writeFileSync(path, '#!/bin/sh\necho jat 0.0.0\n');
+  chmodSync(path, 0o755);
+  return path;
+}
+
+describe('assetName', () => {
+  test('uses tar.gz for unix targets', () => {
+    assert.equal(pr.assetName('x86_64-unknown-linux-musl'), 'jat-x86_64-unknown-linux-musl.tar.gz');
+    assert.equal(pr.assetName('aarch64-apple-darwin'), 'jat-aarch64-apple-darwin.tar.gz');
+  });
+
+  test('uses zip for windows targets', () => {
+    assert.equal(pr.assetName('x86_64-pc-windows-msvc'), 'jat-x86_64-pc-windows-msvc.zip');
+  });
+});
+
+describe('binaryName', () => {
+  test('adds .exe only on windows', () => {
+    assert.equal(pr.binaryName('x86_64-pc-windows-msvc'), 'jat.exe');
+    assert.equal(pr.binaryName('aarch64-unknown-linux-musl'), 'jat');
+  });
+});
+
+describe('sumsFile', () => {
+  test('formats sha256sum lines sorted by name', () => {
+    const text = pr.sumsFile([
+      { name: 'b.zip', hex: 'bb' },
+      { name: 'a.tar.gz', hex: 'aa' },
+    ]);
+    assert.equal(text, 'aa  a.tar.gz\nbb  b.zip\n');
+  });
+});
+
+describe('pack', () => {
+  test('writes a tar.gz holding only an executable jat at the root', () => {
+    const dir = tempDir();
+    const bin = fakeBinary(dir, 'built-jat');
+    const out = join(dir, 'out');
+    execFileSync('node', [script, 'pack', '--target', 'aarch64-apple-darwin', '--bin', bin, '--out', out]);
+    const archive = join(out, 'jat-aarch64-apple-darwin.tar.gz');
+    assert.deepEqual(execFileSync('tar', ['-tzf', archive], { encoding: 'utf8' }).trim().split('\n'), ['jat']);
+    const extract = join(dir, 'x');
+    execFileSync('mkdir', [extract]);
+    execFileSync('tar', ['-xzf', archive, '-C', extract]);
+    assert.equal(readFileSync(join(extract, 'jat'), 'utf8'), readFileSync(bin, 'utf8'));
+    assert.ok(statSync(join(extract, 'jat')).mode & 0o100);
+  });
+
+  test('writes a zip holding only jat.exe at the root', () => {
+    const dir = tempDir();
+    const bin = fakeBinary(dir, 'jat.exe');
+    const out = join(dir, 'out');
+    execFileSync('node', [script, 'pack', '--target', 'x86_64-pc-windows-msvc', '--bin', bin, '--out', out]);
+    const archive = join(out, 'jat-x86_64-pc-windows-msvc.zip');
+    assert.deepEqual(execFileSync('unzip', ['-Z1', archive], { encoding: 'utf8' }).trim().split('\n'), ['jat.exe']);
+    assert.equal(execFileSync('unzip', ['-p', archive, 'jat.exe'], { encoding: 'utf8' }), readFileSync(bin, 'utf8'));
+    execFileSync('unzip', ['-tq', archive]);
+  });
+});
+
+describe('sums', () => {
+  test('writes SHA256SUMS that sha256sum -c accepts', () => {
+    const dir = tempDir();
+    writeFileSync(join(dir, 'jat-b.zip'), 'b');
+    writeFileSync(join(dir, 'jat-a.tar.gz'), 'a');
+    execFileSync('node', [script, 'sums', '--dir', dir]);
+    const lines = readFileSync(join(dir, 'SHA256SUMS'), 'utf8').trim().split('\n');
+    assert.deepEqual(lines.map((l) => l.split('  ')[1]), ['jat-a.tar.gz', 'jat-b.zip']);
+    assert.match(lines[0], /^[0-9a-f]{64} {2}jat-a\.tar\.gz$/);
+    execFileSync('shasum', ['-a', '256', '-c', 'SHA256SUMS'], { cwd: dir });
+    assert.deepEqual(readdirSync(dir).sort(), ['SHA256SUMS', 'jat-a.tar.gz', 'jat-b.zip']);
+  });
+
+  test('fails when the directory has no archives', () => {
+    const dir = tempDir();
+    assert.throws(() => execFileSync('node', [script, 'sums', '--dir', dir], { stdio: 'pipe' }));
+  });
+});
