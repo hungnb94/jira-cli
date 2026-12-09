@@ -1,10 +1,15 @@
+use std::cell::RefCell;
+use std::collections::VecDeque;
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 
 use jat::credential_store::account::assert_safe;
 use jat::credential_store::file::FileStore;
 use jat::credential_store::json_file::AccountFile;
+use jat::credential_store::keychain::KeychainStore;
 use jat::credential_store::{CredentialStore, StoreError};
+use jat::ctx::{Invocation, RunResult, Runner};
 
 const ACCOUNT: &str = "me@example.com";
 
@@ -243,4 +248,200 @@ fn the_file_store_is_labelled_and_always_silent() {
         )
     );
     assert!(store.silent_read(true));
+}
+
+struct FakeRunner {
+    calls: RefCell<Vec<Invocation>>,
+    results: RefCell<VecDeque<io::Result<RunResult>>>,
+}
+
+impl FakeRunner {
+    fn new(results: Vec<io::Result<RunResult>>) -> Self {
+        Self {
+            calls: RefCell::new(Vec::new()),
+            results: RefCell::new(results.into()),
+        }
+    }
+
+    fn calls(&self) -> Vec<Invocation> {
+        self.calls.borrow().clone()
+    }
+}
+
+impl Runner for FakeRunner {
+    fn run(&self, invocation: &Invocation) -> io::Result<RunResult> {
+        self.calls.borrow_mut().push(invocation.clone());
+        self.results
+            .borrow_mut()
+            .pop_front()
+            .expect("an unexpected tool call")
+    }
+}
+
+fn exit(code: Option<i32>, stdout: &str, stderr: &str) -> io::Result<RunResult> {
+    Ok(RunResult {
+        code,
+        stdout: stdout.to_string(),
+        stderr: stderr.to_string(),
+    })
+}
+
+fn ok(stdout: &str) -> io::Result<RunResult> {
+    exit(Some(0), stdout, "")
+}
+
+fn code(code: i32) -> io::Result<RunResult> {
+    exit(Some(code), "", "")
+}
+
+fn call(program: &str, args: &[&str], stdin: Option<&str>, timeout_ms: Option<u64>) -> Invocation {
+    Invocation {
+        program: program.to_string(),
+        args: args.iter().map(|arg| arg.to_string()).collect(),
+        stdin: stdin.map(str::to_string),
+        timeout_ms,
+    }
+}
+
+const SECURITY: &str = "/usr/bin/security";
+
+fn find(extra: &[&str], timeout_ms: Option<u64>) -> Invocation {
+    let mut args = vec![
+        "find-generic-password",
+        "-s",
+        "jat-jira-token",
+        "-a",
+        ACCOUNT,
+    ];
+    args.extend_from_slice(extra);
+    call(SECURITY, &args, None, timeout_ms)
+}
+
+fn keychain_delete() -> Invocation {
+    call(
+        SECURITY,
+        &[
+            "delete-generic-password",
+            "-s",
+            "jat-jira-token",
+            "-a",
+            ACCOUNT,
+        ],
+        None,
+        None,
+    )
+}
+
+#[test]
+fn keychain_reads_with_a_user_prompt_timeout() {
+    let runner = FakeRunner::new(vec![ok("secret-token\n"), code(44), code(51)]);
+    let store = KeychainStore::new(&runner);
+    assert_eq!(store.read(ACCOUNT), Ok("secret-token".to_string()));
+    assert_eq!(
+        store.read(ACCOUNT),
+        Err(failed("No token in Keychain. Run: jat auth login"))
+    );
+    assert_eq!(
+        store.read(ACCOUNT),
+        Err(failed(
+            "Could not read the token from Keychain (denied or timed out)"
+        ))
+    );
+    assert_eq!(runner.calls(), vec![find(&["-w"], Some(120_000)); 3]);
+}
+
+#[test]
+fn keychain_has_and_delete_map_exit_codes_like_node() {
+    let runner = FakeRunner::new(vec![
+        ok(""),
+        code(44),
+        ok(""),
+        code(44),
+        code(1),
+        exit(None, "", ""),
+    ]);
+    let store = KeychainStore::new(&runner);
+    assert_eq!(store.has(ACCOUNT), Ok(true));
+    assert_eq!(store.has(ACCOUNT), Ok(false));
+    assert_eq!(store.delete(ACCOUNT), Ok(true));
+    assert_eq!(store.delete(ACCOUNT), Ok(false));
+    assert_eq!(
+        store.delete(ACCOUNT),
+        Err(failed(
+            "Could not remove the token from Keychain (security exited with 1)"
+        ))
+    );
+    assert_eq!(
+        store.delete(ACCOUNT),
+        Err(failed(
+            "Could not remove the token from Keychain (security exited with null)"
+        ))
+    );
+    let calls = runner.calls();
+    assert_eq!(calls[..2], vec![find(&[], None); 2]);
+    assert_eq!(calls[2..], vec![keychain_delete(); 4]);
+}
+
+#[test]
+fn keychain_stores_through_security_stdin_and_trusts_no_app_by_default() {
+    let runner = FakeRunner::new(vec![code(44), ok(""), ok("")]);
+    let store = KeychainStore::new(&runner);
+    assert_eq!(store.store(ACCOUNT, "secret-token", true), Ok(()));
+    let script = "add-generic-password -s \"jat-jira-token\" -a \"me@example.com\" -T \"\" -w \"secret-token\"\n";
+    assert_eq!(
+        runner.calls(),
+        vec![
+            keychain_delete(),
+            call(SECURITY, &["-i"], Some(script), None),
+            find(&[], None),
+        ]
+    );
+}
+
+#[test]
+fn keychain_allow_silent_read_drops_the_empty_trust_list() {
+    let runner = FakeRunner::new(vec![ok(""), ok(""), ok("")]);
+    let store = KeychainStore::new(&runner);
+    assert_eq!(store.store(ACCOUNT, "secret-token", false), Ok(()));
+    assert_eq!(
+        runner.calls()[1].stdin.as_deref(),
+        Some(
+            "add-generic-password -s \"jat-jira-token\" -a \"me@example.com\" -w \"secret-token\"\n"
+        )
+    );
+    assert!(store.silent_read(false));
+    assert!(!store.silent_read(true));
+    assert_eq!(store.id(), "keychain");
+    assert_eq!(store.label(), "macOS Keychain");
+}
+
+#[test]
+fn keychain_store_reports_security_failures_like_node() {
+    let runner = FakeRunner::new(vec![code(44), code(2)]);
+    let store = KeychainStore::new(&runner);
+    assert_eq!(
+        store.store(ACCOUNT, "secret-token", true),
+        Err(failed("security exited with 2"))
+    );
+    let runner = FakeRunner::new(vec![code(44), ok(""), code(44)]);
+    let store = KeychainStore::new(&runner);
+    assert_eq!(
+        store.store(ACCOUNT, "secret-token", true),
+        Err(failed("Keychain did not store the token"))
+    );
+}
+
+#[test]
+fn keychain_rejects_unsafe_values_before_running_security() {
+    let runner = FakeRunner::new(vec![]);
+    let store = KeychainStore::new(&runner);
+    assert_eq!(
+        store.store(ACCOUNT, "a\" -w \"b", true),
+        Err(failed("token contains unsupported characters"))
+    );
+    assert_eq!(
+        store.read("a b"),
+        Err(failed("account contains unsupported characters"))
+    );
+    assert!(runner.calls().is_empty());
 }

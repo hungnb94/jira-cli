@@ -1,8 +1,11 @@
 pub mod account;
 pub mod file;
 pub mod json_file;
+pub mod keychain;
 
 use std::fmt;
+
+use crate::ctx::{Invocation, RunResult, Runner};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StoreError {
@@ -29,4 +32,18 @@ pub trait CredentialStore {
     fn has(&self, account: &str) -> Result<bool, StoreError>;
     fn store(&self, account: &str, token: &str, prompt_on_read: bool) -> Result<(), StoreError>;
     fn delete(&self, account: &str) -> Result<bool, StoreError>;
+}
+
+/// Node prints a killed child's exit code as `null`.
+pub(crate) fn exit_code(code: Option<i32>) -> String {
+    code.map_or_else(|| "null".to_string(), |code| code.to_string())
+}
+
+pub(crate) fn run_tool(
+    runner: &dyn Runner,
+    invocation: &Invocation,
+) -> Result<RunResult, StoreError> {
+    runner
+        .run(invocation)
+        .map_err(|error| StoreError::Failed(error.to_string()))
 }
