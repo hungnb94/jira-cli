@@ -80,6 +80,13 @@ export const CASES: Case[] = [
     expect: { code: 1, err: /^jat: Unknown option '--nope'/ },
   },
 
+  ...['--check', '--force'].map((option): Case => ({
+    command: 'unknown-option',
+    name: `${option} is unknown outside jat update`,
+    args: ['list', 'PROJ-1', option],
+    expect: { code: 1, out: '', err: new RegExp(`^jat: Unknown option '${option}'`) },
+  })),
+
   ...(
     [
       ['list', ['list', 'bad'], 'jat: Invalid Jira key: BAD\n'],

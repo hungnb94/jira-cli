@@ -82,6 +82,20 @@ fn an_unknown_option_exits_1() {
 }
 
 #[test]
+fn update_only_options_are_unknown_for_other_commands() {
+    for option in ["--check", "--force"] {
+        let result = run(&["list", "PROJ-1", option]);
+        assert_eq!(result.code, 1);
+        assert_eq!(result.out, "");
+        assert!(
+            result.err.starts_with(&format!("jat: Unknown option '{option}'")),
+            "{}",
+            result.err
+        );
+    }
+}
+
+#[test]
 fn parse_errors_match_the_node_messages() {
     let cases: &[(&[&str], &str)] = &[
         (

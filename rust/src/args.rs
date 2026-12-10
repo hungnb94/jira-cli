@@ -147,7 +147,29 @@ pub fn parse(args: &[String]) -> Result<ParsedArgs, ParseError> {
         let spec = check(&token)?;
         (spec.apply)(&mut parsed.values, token.value);
     }
+    reject_update_only_options(&parsed)?;
     Ok(parsed)
+}
+
+fn reject_update_only_options(parsed: &ParsedArgs) -> Result<(), ParseError> {
+    if parsed.positionals.first().map(String::as_str) == Some("update") {
+        return Ok(());
+    }
+    let misplaced = [("--check", parsed.values.check), ("--force", parsed.values.force)]
+        .into_iter()
+        .find_map(|(name, given)| given.then_some(name));
+    match misplaced {
+        Some(name) => Err(unknown_option(name)),
+        None => Ok(()),
+    }
+}
+
+fn unknown_option(raw_name: &str) -> ParseError {
+    // The missing closing `"'` copies Node's message byte for byte.
+    ParseError(format!(
+        "Unknown option '{raw_name}'. To specify a positional argument starting with a '-', place it at the end of the command after '--', as in '-- {}",
+        json_quote(raw_name)
+    ))
 }
 
 fn find(name: &str) -> Option<&'static OptionSpec> {
@@ -235,12 +257,7 @@ fn short_token(shorts: &str, remaining: &mut VecDeque<String>) -> Token {
 
 fn check(token: &Token) -> Result<&'static OptionSpec, ParseError> {
     let Some(spec) = find(&token.name) else {
-        // The missing closing `"'` copies Node's message byte for byte.
-        return Err(ParseError(format!(
-            "Unknown option '{}'. To specify a positional argument starting with a '-', place it at the end of the command after '--', as in '-- {}",
-            token.raw_name,
-            json_quote(&token.raw_name)
-        )));
+        return Err(unknown_option(&token.raw_name));
     };
     let label = match spec.short {
         Some(short) => format!("-{short}, --{}", spec.name),
