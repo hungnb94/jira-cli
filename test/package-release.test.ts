@@ -118,8 +118,8 @@ describe('names', () => {
     assert.deepEqual(out, [...pr.TARGETS.map(pr.assetName), 'SHA256SUMS']);
   });
 
-  test('TARGETS match the build matrix in release.yml', () => {
-    const workflow = readFileSync(new URL('../.github/workflows/release.yml', import.meta.url), 'utf8');
+  test('TARGETS match the build matrix in release-assets.yml', () => {
+    const workflow = readFileSync(new URL('../.github/workflows/release-assets.yml', import.meta.url), 'utf8');
     const matrix = [...workflow.matchAll(/^\s+- target: (\S+)$/gm)].map((m) => m[1]);
     assert.deepEqual([...matrix].sort(), [...pr.TARGETS].sort());
   });
@@ -165,5 +165,61 @@ describe('missing command', () => {
     const result = spawnSync('node', [script, 'missing'], { encoding: 'utf8' });
     assert.equal(result.status, 1);
     assert.match(result.stderr, /missing needs --existing/);
+  });
+});
+
+function workflow(name: string): string {
+  return readFileSync(new URL(`../.github/workflows/${name}`, import.meta.url), 'utf8');
+}
+
+function job(text: string, name: string): string {
+  const match = text.match(new RegExp(`^  ${name}:\\n([\\s\\S]*?)(?=^  [\\w-]+:\\n|(?![\\s\\S]))`, 'm'));
+  assert.ok(match, `job ${name} not found`);
+  return match[1];
+}
+
+describe('release-assets.yml', () => {
+  const text = workflow('release-assets.yml');
+
+  test('is a reusable workflow taking tag and sha', () => {
+    assert.match(text, /^on:\n {2}workflow_call:/m);
+    assert.match(text, /tag:\n[\s\S]*?required: true/);
+    assert.match(text, /sha:\n[\s\S]*?required: true/);
+  });
+
+  test('verify-assets always runs and fails on missing assets', () => {
+    const verify = job(text, 'verify-assets');
+    assert.match(verify, /if: \$\{\{ always\(\)/);
+    assert.match(verify, /exit 1/);
+  });
+
+  test('publish-assets runs after a failed build leg', () => {
+    const publish = job(text, 'publish-assets');
+    assert.match(publish, /if: \$\{\{ !cancelled\(\)/);
+    assert.doesNotMatch(publish, /needs\.build\.result == 'success'/);
+  });
+
+  test('downloads from the Release only after finding jat- assets there', () => {
+    const publish = job(text, 'publish-assets');
+    const guard = publish.indexOf("grep -q '^jat-'");
+    const download = publish.indexOf('gh release download');
+    assert.ok(guard > -1 && download > guard);
+    assert.match(publish, /shopt -s nullglob/);
+  });
+
+  test('every gh release upload and download targets "${TAG}"', () => {
+    const commands = text.match(/gh release (upload|download) .*/g) ?? [];
+    assert.ok(commands.length >= 2);
+    for (const command of commands) assert.match(command, /gh release (upload|download) "\$\{TAG\}"/);
+    assert.match(text, /TAG: \$\{\{ inputs\.tag \}\}/);
+  });
+});
+
+describe('release.yml', () => {
+  const text = workflow('release.yml');
+
+  test('calls release-assets.yml and has no build job of its own', () => {
+    assert.match(text, /uses: \.\/\.github\/workflows\/release-assets\.yml/);
+    assert.doesNotMatch(text, /^ {2}build:/m);
   });
 });

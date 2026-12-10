@@ -6,9 +6,11 @@ name: Release
 # Release. Each step checks its own state, so running it by hand retries a
 # release that failed part-way. It never bumps the version.
 #
-# When the release is new or misses any binary asset, the build job compiles jat
-# for each target from the release commit and publish-assets uploads the archives,
-# SHA256SUMS, and build provenance attestations, overwriting assets of that tag only.
+# The assets job (release-assets.yml) then builds jat for each target from the
+# release commit when the Release misses any binary asset, uploads the archives,
+# SHA256SUMS and build provenance attestations to that tag only, and fails the run
+# when an asset is still missing. release-assets-repair.yml repairs the latest
+# release daily.
 #
 # Publishing uses npm trusted publishing (OIDC): no NPM_TOKEN secret. Configure it
 # once on npmjs.com > package settings > Trusted Publisher > GitHub Actions, with
@@ -39,7 +41,6 @@ jobs:
       sha: ${{ steps.target.outputs.sha }}
       version: ${{ steps.version.outputs.version }}
       tag: ${{ steps.version.outputs.tag }}
-      should_build: ${{ steps.assets.outputs.should_build }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -135,25 +136,6 @@ jobs:
           name: ${{ steps.version.outputs.tag }}
           generate_release_notes: true
 
-      - name: Check whether the release misses binary assets
-        id: assets
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ steps.version.outputs.tag }}
-        run: |
-          existing="$(gh release view "${TAG}" --json assets --jq '.assets[].name')"
-          # Read the script from main's head: an older release commit may lack it.
-          git show "${GITHUB_SHA}:scripts/package-release.mjs" > "${RUNNER_TEMP}/package-release.mjs"
-          expected="$(node "${RUNNER_TEMP}/package-release.mjs" names)"
-          should_build=false
-          for asset in ${expected}; do
-            if ! grep -qxF "${asset}" <<< "${existing}"; then
-              echo "Release ${TAG} misses ${asset}."
-              should_build=true
-            fi
-          done
-          echo "should_build=${should_build}" >> "$GITHUB_OUTPUT"
-
       - name: Fail when releasing changes reached main without a version bump
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -170,144 +152,18 @@ jobs:
           echo "- **Version**: ${{ steps.version.outputs.version || 'N/A' }}" >> $GITHUB_STEP_SUMMARY
           echo "- **Release commit**: ${{ steps.target.outputs.sha || 'N/A' }}" >> $GITHUB_STEP_SUMMARY
           echo "- **Published to npm**: ${{ steps.version.outputs.should_publish || 'false' }}" >> $GITHUB_STEP_SUMMARY
-          echo "- **Build binaries**: ${{ steps.assets.outputs.should_build || 'false' }}" >> $GITHUB_STEP_SUMMARY
 
-  build:
-    name: Build ${{ matrix.target }}
+  assets:
+    name: Release binary assets
     needs: release
     # !cancelled(): the release guard can fail after the GitHub Release exists; its
     # binaries should still ship.
-    if: ${{ !cancelled() && needs.release.outputs.should_build == 'true' }}
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - target: aarch64-apple-darwin
-            os: macos-latest
-          - target: x86_64-apple-darwin
-            os: macos-latest
-          - target: x86_64-unknown-linux-musl
-            os: ubuntu-latest
-          - target: aarch64-unknown-linux-musl
-            os: ubuntu-24.04-arm
-          - target: x86_64-pc-windows-msvc
-            os: windows-latest
-    defaults:
-      run:
-        shell: bash
-    env:
-      TARGET: ${{ matrix.target }}
-      VERSION: ${{ needs.release.outputs.version }}
-      BIN: rust/target/${{ matrix.target }}/release/jat${{ contains(matrix.target, 'windows') && '.exe' || '' }}
-    steps:
-      - name: Check out the release commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.release.outputs.sha }}
-          persist-credentials: false
-
-      # Older release commits predate scripts/package-release.mjs, so take it from
-      # the commit that triggered this run.
-      - name: Check out the packaging script
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          path: tools
-          persist-credentials: false
-
-      - name: Install musl tools
-        if: contains(matrix.target, 'linux-musl')
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y musl-tools
-          env_target="$(echo "${TARGET}" | tr '[:lower:]-' '[:upper:]_')"
-          echo "CC_${TARGET//-/_}=musl-gcc" >> "$GITHUB_ENV"
-          echo "CARGO_TARGET_${env_target}_LINKER=musl-gcc" >> "$GITHUB_ENV"
-
-      - name: Install the Rust toolchain
-        run: |
-          rustup toolchain install stable --profile minimal
-          rustup default stable
-          rustup target add "${TARGET}"
-
-      - name: Run cargo tests
-        working-directory: rust
-        run: cargo test --locked
-
-      - name: Build the release binary
-        working-directory: rust
-        run: cargo build --release --locked --target "${TARGET}"
-
-      - name: Check the binary version
-        run: |
-          # x86_64-apple-darwin is cross-built on an arm64 runner; it runs only under Rosetta.
-          if [ "${TARGET}" = x86_64-apple-darwin ] && ! arch -x86_64 /usr/bin/true 2> /dev/null; then
-            file "${BIN}"
-            file "${BIN}" | grep -q 'x86_64'
-            exit 0
-          fi
-          actual="$("${BIN}" --version | tr -d '\r')"
-          if [ "${actual}" != "${VERSION}" ]; then
-            echo "jat --version printed '${actual}', expected '${VERSION}'"
-            exit 1
-          fi
-
-      - name: Setup Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: '24'
-
-      - name: Package the binary
-        run: node tools/scripts/package-release.mjs pack --target "${TARGET}" --bin "${BIN}" --out dist
-
-      - name: Upload the archive
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: jat-${{ matrix.target }}
-          path: dist/*
-          if-no-files-found: error
-
-  publish-assets:
-    name: Publish binaries to the Release
-    needs: [release, build]
-    if: ${{ !cancelled() && needs.build.result == 'success' }}
-    runs-on: ubuntu-latest
+    if: ${{ !cancelled() && needs.release.outputs.tag != '' }}
+    uses: ./.github/workflows/release-assets.yml
+    with:
+      tag: ${{ needs.release.outputs.tag }}
+      sha: ${{ needs.release.outputs.sha }}
     permissions:
       contents: write
       attestations: write
       id-token: write
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Setup Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: '24'
-
-      - name: Download the archives
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: jat-*
-          path: dist
-          merge-multiple: true
-
-      - name: Write and verify SHA256SUMS
-        run: |
-          node scripts/package-release.mjs sums --dir dist
-          (cd dist && sha256sum -c SHA256SUMS)
-
-      - name: Attest build provenance
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with:
-          subject-path: |
-            dist/jat-*.tar.gz
-            dist/jat-*.zip
-
-      - name: Upload the assets to the Release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ needs.release.outputs.tag }}
-        run: gh release upload "${TAG}" dist/* --clobber --repo "${GITHUB_REPOSITORY}"
