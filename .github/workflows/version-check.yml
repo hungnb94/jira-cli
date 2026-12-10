@@ -1,13 +1,14 @@
 name: Version Check
 
-# Developers bump `version` in package.json (and rust/Cargo.toml to match) inside
-# their PR. This gate checks that bump against the latest release and writes the
-# result, with the suggested bump, to the job summary.
+# Developers bump `version` in rust/Cargo.toml inside their PR. This gate checks
+# that bump against the latest release and writes the result, with the suggested
+# bump, to the job summary.
 #
 # pull_request, not pull_request_target: GitHub blocks pull_request_target on public
-# repos by default. The job still checks out the base branch, because the script
-# floors the latest release at the base branch's package.json version; the PR's
-# package.json is read as data with `git show`.
+# repos by default. The job checks out the base branch with its release tags
+# because the check floors the latest release at the base branch's Cargo.toml
+# version. The PR head goes to `tools`, where xtask runs from and where the PR's
+# Cargo.toml is read.
 
 on:
   pull_request:
@@ -40,19 +41,17 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Setup Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - name: Checkout PR head
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          node-version: '24'
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: tools
+          persist-credentials: false
 
-      - name: Extract PR package.json and Cargo.toml
-        env:
-          PR_NUMBER: ${{ github.event.pull_request.number }}
+      - name: Install the Rust toolchain
         run: |
-          git fetch --no-tags origin "refs/pull/${PR_NUMBER}/head"
-          mkdir -p "$RUNNER_TEMP/pr"
-          git show "FETCH_HEAD:package.json" > "$RUNNER_TEMP/pr/package.json"
-          git show "FETCH_HEAD:rust/Cargo.toml" > "$RUNNER_TEMP/pr/Cargo.toml"
+          rustup toolchain install stable --profile minimal
+          rustup default stable
 
       - name: Check version bump
         env:
@@ -60,8 +59,7 @@ jobs:
           PR_BODY: ${{ github.event.pull_request.body }}
           PR_LABELS: ${{ toJson(github.event.pull_request.labels.*.name) }}
         run: |
-          node scripts/version-check.mjs \
+          cargo run --locked --manifest-path tools/rust/Cargo.toml -p xtask -- version-check \
             --base-root . \
-            --pr-package "$RUNNER_TEMP/pr/package.json" \
-            --pr-cargo "$RUNNER_TEMP/pr/Cargo.toml" \
+            --pr-cargo tools/rust/Cargo.toml \
             --report-file "$GITHUB_STEP_SUMMARY"

@@ -44,8 +44,8 @@ pub fn run(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i32 {
     run_with(args, &mut ctx)
 }
 
-/// Same order as `main` in `src/cli.ts`: parse errors first, then `--version`, then help, then the
-/// command, so every flag combination exits the way the Node build does.
+/// Parse errors first, then `--version`, then help, then the command, so every flag combination
+/// exits the same way.
 pub fn run_with(args: &[String], ctx: &mut Ctx) -> i32 {
     let parsed = match args::parse(args) {
         Ok(parsed) => parsed,
