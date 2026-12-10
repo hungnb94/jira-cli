@@ -8,6 +8,8 @@ export const OPTIONS = {
   filter: { type: 'string' },
   'max-size': { type: 'string' },
   json: { type: 'boolean', default: false },
+  check: { type: 'boolean', default: false },
+  force: { type: 'boolean', default: false },
   help: { type: 'boolean', short: 'h', default: false },
   version: { type: 'boolean', short: 'V', default: false },
 } as const satisfies ParseArgsConfig['options'];

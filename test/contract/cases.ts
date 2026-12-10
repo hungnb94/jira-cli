@@ -11,6 +11,7 @@ export const USAGE = `Usage:
   jat list <KEY> [--json]
   jat get <KEY> [--out <dir>] [--filter <text>] [--max-size <MB>] [--json]
   jat upload <KEY> <file>... [--json]
+  jat update [--check] [<version>] [--force]
   jat --version
 
 The API token is read from a hidden prompt (or the first line of stdin) and stored only in the OS credential
@@ -63,6 +64,13 @@ export const CASES: Case[] = [
     name: `${args.join(' ')} prints the usage to stderr and exits 2`,
     args,
     expect: { code: 2, out: '', err: USAGE },
+  })),
+
+  ...[['update'], ['update', '--check'], ['update', '1.2.3', '--force']].map((args): Case => ({
+    command: 'update-npm',
+    name: `${args.join(' ')} prints the npm hint and exits 1`,
+    args,
+    expect: { code: 1, out: '', err: /npm install -g @hungnb94\/jat@latest/ },
   })),
 
   {

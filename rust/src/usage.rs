@@ -5,6 +5,7 @@ pub const USAGE: &str = r"Usage:
   jat list <KEY> [--json]
   jat get <KEY> [--out <dir>] [--filter <text>] [--max-size <MB>] [--json]
   jat upload <KEY> <file>... [--json]
+  jat update [--check] [<version>] [--force]
   jat --version
 
 The API token is read from a hidden prompt (or the first line of stdin) and stored only in the OS credential
