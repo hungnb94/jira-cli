@@ -1,7 +1,5 @@
 name: Repair release assets
 
-# Run it by hand with `gh workflow run release-assets-repair.yml`.
-
 on:
   schedule:
     - cron: '17 3 * * *'
