@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
@@ -16,7 +16,7 @@ function executable(path: string, body: string): void {
   chmodSync(path, 0o755);
 }
 
-function fixtures(dir: string, version: string, corruptSums = false): void {
+function fixtures(dir: string, version: string, corruptSums = false, emptySums = false): void {
   mkdirSync(dir, { recursive: true });
   const jat = Buffer.from(`#!/bin/sh\necho "jat ${version}"\n`);
   const entries = [];
@@ -27,7 +27,7 @@ function fixtures(dir: string, version: string, corruptSums = false): void {
     const hex = corruptSums ? '0'.repeat(64) : createHash('sha256').update(archive).digest('hex');
     entries.push({ name, hex });
   }
-  writeFileSync(join(dir, 'SHA256SUMS'), pr.sumsFile(entries));
+  writeFileSync(join(dir, 'SHA256SUMS'), emptySums ? '' : pr.sumsFile(entries));
 }
 
 interface Run {
@@ -38,15 +38,46 @@ interface Run {
   urls: string[];
 }
 
-function run(os: string, cpu: string, opts: { env?: Record<string, string>; version?: string; corrupt?: boolean; home?: string; inPath?: boolean } = {}): Run {
+const tools = ['sh', 'mkdir', 'mktemp', 'rm', 'awk', 'cut', 'shasum', 'sha256sum', 'perl', 'tar', 'chmod', 'cp', 'mv', 'cat', 'gzip'];
+
+function isolatedTools(bin: string): void {
+  for (const tool of tools) {
+    const found = ['/usr/bin', '/bin'].map((d) => join(d, tool)).find((p) => existsSync(p));
+    if (found) symlinkSync(found, join(bin, tool));
+  }
+}
+
+interface RunOpts {
+  env?: Record<string, string>;
+  version?: string;
+  corrupt?: boolean;
+  emptySums?: boolean;
+  home?: string;
+  inPath?: boolean;
+  downloader?: 'curl' | 'wget' | 'none';
+}
+
+function run(os: string, cpu: string, opts: RunOpts = {}): Run {
   const root = mkdtempSync(join(tmpdir(), 'install-sh-'));
   const bin = join(root, 'bin');
   mkdirSync(bin);
   const files = join(root, 'files');
-  fixtures(files, opts.version ?? '1.2.3', opts.corrupt);
+  fixtures(files, opts.version ?? '1.2.3', opts.corrupt, opts.emptySums);
   const log = join(root, 'urls.log');
   executable(join(bin, 'uname'), `#!/bin/sh\ncase "$1" in -s) echo ${os} ;; -m) echo ${cpu} ;; esac\n`);
-  executable(
+  const downloader = opts.downloader ?? 'curl';
+  if (downloader === 'wget') {
+    executable(
+      join(bin, 'wget'),
+      `#!/bin/sh
+echo "$3" >> '${log}'
+src='${files}'/\${3##*/}
+[ -f "$src" ] || exit 8
+cp "$src" "$2"
+`,
+    );
+  }
+  if (downloader === 'curl') executable(
     join(bin, 'curl'),
     `#!/bin/sh
 out=
@@ -63,7 +94,9 @@ cp "$src" "$out"
   const home = opts.home ?? join(root, 'home');
   mkdirSync(home, { recursive: true });
   const dir = opts.env?.JAT_INSTALL_DIR ?? join(home, '.local', 'bin');
-  const path = `${bin}:${opts.inPath ? `${dir}:` : ''}/usr/bin:/bin:/usr/sbin:/sbin`;
+  const isolated = opts.downloader !== undefined;
+  if (isolated) isolatedTools(bin);
+  const path = `${bin}:${opts.inPath ? `${dir}:` : ''}${isolated ? '' : '/usr/bin:/bin:/usr/sbin:/sbin'}`.replace(/:$/, '');
   const r = spawnSync('sh', [installSh], { env: { HOME: home, PATH: path, ...opts.env }, encoding: 'utf8' });
   const urls = existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n') : [];
   return { status: r.status, out: r.stdout + r.stderr, home, dir, urls };
@@ -110,6 +143,34 @@ describe('install.sh', () => {
     assert.notEqual(r.status, 0);
     assert.match(r.out, /checksum/i);
     assert.equal(existsSync(join(r.dir, 'jat')), false);
+  });
+
+  test('refuses a SHA256SUMS without a line for the asset and leaves the install dir untouched', () => {
+    const r = run('Linux', 'x86_64', { emptySums: true });
+    assert.notEqual(r.status, 0);
+    assert.match(r.out, /SHA256SUMS has no line/);
+    assert.equal(existsSync(join(r.dir, 'jat')), false);
+  });
+
+  test('downloads with wget when curl is missing', () => {
+    const r = run('Linux', 'x86_64', { downloader: 'wget' });
+    assert.equal(r.status, 0, r.out);
+    assert.equal(r.urls.length, 2, r.urls.join('\n'));
+    assert.equal(version(join(r.dir, 'jat')), 'jat 1.2.3');
+  });
+
+  test('fails with a message when neither curl nor wget exists', () => {
+    const r = run('Linux', 'x86_64', { downloader: 'none' });
+    assert.notEqual(r.status, 0);
+    assert.match(r.out, /need curl or wget/);
+    assert.equal(existsSync(join(r.dir, 'jat')), false);
+  });
+
+  test('removes its temp dir when the install fails', () => {
+    const tmp = mkdtempSync(join(tmpdir(), 'install-tmp-'));
+    const r = run('Linux', 'x86_64', { corrupt: true, env: { TMPDIR: tmp } });
+    assert.notEqual(r.status, 0);
+    assert.deepEqual(readdirSync(tmp), []);
   });
 
   test('names the OS and CPU when the platform is unsupported', () => {
