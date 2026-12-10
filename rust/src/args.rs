@@ -58,6 +58,18 @@ pub const OPTIONS: &[OptionSpec] = &[
         apply: |values, _| values.json = true,
     },
     OptionSpec {
+        name: "check",
+        short: None,
+        kind: Kind::Boolean,
+        apply: |values, _| values.check = true,
+    },
+    OptionSpec {
+        name: "force",
+        short: None,
+        kind: Kind::Boolean,
+        apply: |values, _| values.force = true,
+    },
+    OptionSpec {
         name: "help",
         short: Some('h'),
         kind: Kind::Boolean,
@@ -80,6 +92,8 @@ pub struct Values {
     pub filter: Option<String>,
     pub max_size: Option<String>,
     pub json: bool,
+    pub check: bool,
+    pub force: bool,
     pub help: bool,
     pub version: bool,
 }

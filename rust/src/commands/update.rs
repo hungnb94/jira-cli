@@ -1,0 +1,104 @@
+use std::path::Path;
+
+use super::shared::fail;
+use crate::args::ParsedArgs;
+use crate::ctx::Ctx;
+use crate::update::install::{Replace, replace_binary};
+use crate::update::version::Version;
+use crate::update::{archive, release, target};
+
+const UPDATE_USAGE: &str = "Usage: jat update [--check] [<version>] [--force]";
+const EXIT_UPDATE_AVAILABLE: i32 = 10;
+
+pub struct UpdateEnv<'a> {
+    pub current: &'a str,
+    pub target: &'a str,
+    pub exe: &'a Path,
+    pub replace: Replace,
+}
+
+pub fn update(args: &ParsedArgs, ctx: &mut Ctx) -> i32 {
+    let Some(target) = target::current() else {
+        return fail(ctx, "No prebuilt jat for this OS and CPU");
+    };
+    let exe = match std::env::current_exe() {
+        Ok(exe) => exe.canonicalize().unwrap_or(exe),
+        Err(error) => return fail(ctx, &format!("Cannot locate the jat binary: {error}")),
+    };
+    let env = UpdateEnv {
+        current: env!("CARGO_PKG_VERSION"),
+        target,
+        exe: &exe,
+        replace: Replace::current(),
+    };
+    run(args, ctx, &env)
+}
+
+pub fn run(args: &ParsedArgs, ctx: &mut Ctx, env: &UpdateEnv) -> i32 {
+    match try_run(args, ctx, env) {
+        Ok(code) => code,
+        Err(message) => fail(ctx, &message),
+    }
+}
+
+fn say(ctx: &mut Ctx, message: &str) {
+    let _ = writeln!(ctx.out, "{message}");
+}
+
+fn requested_version(args: &ParsedArgs) -> Result<Option<Version>, String> {
+    if args.positionals.len() > 2 {
+        return Err(UPDATE_USAGE.to_string());
+    }
+    args.positionals
+        .get(1)
+        .map(|text| Version::parse(text))
+        .transpose()
+}
+
+fn try_run(args: &ParsedArgs, ctx: &mut Ctx, env: &UpdateEnv) -> Result<i32, String> {
+    let current = Version::parse(env.current)?;
+    let requested = requested_version(args)?;
+    if args.values.check {
+        return check(ctx, current);
+    }
+    let desired = match requested {
+        Some(version) => version,
+        None => release::latest_version(ctx.http)?,
+    };
+    if desired == current || (requested.is_none() && desired < current) {
+        say(ctx, &format!("already up to date ({current})"));
+        return Ok(0);
+    }
+    if desired < current {
+        if !args.values.force {
+            return Err(format!(
+                "Refusing to downgrade {current} → {desired}; pass --force to install it"
+            ));
+        }
+        say(ctx, &format!("downgrading {current} → {desired}"));
+    }
+    install(ctx, env, desired)?;
+    say(ctx, &format!("updated {current} → {desired}"));
+    Ok(0)
+}
+
+fn check(ctx: &mut Ctx, current: Version) -> Result<i32, String> {
+    let latest = release::latest_version(ctx.http)?;
+    say(ctx, &format!("installed: {current}"));
+    say(ctx, &format!("latest: {latest}"));
+    Ok(if latest > current {
+        EXIT_UPDATE_AVAILABLE
+    } else {
+        0
+    })
+}
+
+fn install(ctx: &mut Ctx, env: &UpdateEnv, version: Version) -> Result<(), String> {
+    let tag = version.to_string();
+    let asset = target::asset_name(env.target);
+    let sums = release::download_sums(ctx.http, &tag)?;
+    let data = release::download(ctx.http, &release::asset_url(&tag, &asset))?;
+    archive::verify_sha256(&data, &sums, &asset)?;
+    let binary = archive::extract_single(&data, &asset, target::binary_name(env.target))?;
+    replace_binary(env.exe, &binary, env.replace)
+}

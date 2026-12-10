@@ -1,6 +1,7 @@
 pub mod attachments;
 pub mod auth;
 pub mod shared;
+pub mod update;
 
 use crate::args::ParsedArgs;
 use crate::ctx::Ctx;
@@ -37,6 +38,10 @@ pub const COMMANDS: &[Command] = &[
     Command {
         path: &["upload"],
         run: Some(attachments::upload),
+    },
+    Command {
+        path: &["update"],
+        run: Some(update::update),
     },
 ];
 
