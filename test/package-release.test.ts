@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { chmodSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -118,9 +118,138 @@ describe('names', () => {
     assert.deepEqual(out, [...pr.TARGETS.map(pr.assetName), 'SHA256SUMS']);
   });
 
-  test('TARGETS match the build matrix in release.yml', () => {
-    const workflow = readFileSync(new URL('../.github/workflows/release.yml', import.meta.url), 'utf8');
+  test('TARGETS match the build matrix in release-assets.yml', () => {
+    const workflow = readFileSync(new URL('../.github/workflows/release-assets.yml', import.meta.url), 'utf8');
     const matrix = [...workflow.matchAll(/^\s+- target: (\S+)$/gm)].map((m) => m[1]);
     assert.deepEqual([...matrix].sort(), [...pr.TARGETS].sort());
+  });
+});
+
+describe('missingAssets', () => {
+  const all: string[] = pr.releaseAssetNames();
+
+  test('is empty when every asset is present', () => {
+    assert.deepEqual(pr.missingAssets(all), []);
+  });
+
+  test('lists a missing archive and SHA256SUMS', () => {
+    const have = all.filter((name) => name !== 'jat-aarch64-apple-darwin.tar.gz' && name !== 'SHA256SUMS');
+    assert.deepEqual(pr.missingAssets(have), ['jat-aarch64-apple-darwin.tar.gz', 'SHA256SUMS']);
+  });
+
+  test('ignores extra assets', () => {
+    assert.deepEqual(pr.missingAssets([...all, 'notes.txt']), []);
+  });
+});
+
+describe('missing command', () => {
+  function run(existing: string[]) {
+    const file = join(tempDir(), 'existing');
+    writeFileSync(file, existing.join('\n') + '\n\n');
+    return spawnSync('node', [script, 'missing', '--existing', file], { encoding: 'utf8' });
+  }
+
+  test('exits 0 and prints nothing when nothing is missing', () => {
+    const result = run(pr.releaseAssetNames());
+    assert.equal(result.status, 0);
+    assert.equal(result.stdout, '');
+  });
+
+  test('exits 1 and prints each missing name', () => {
+    const result = run(pr.releaseAssetNames().slice(2));
+    assert.equal(result.status, 1);
+    assert.deepEqual(result.stdout.trim().split('\n'), pr.releaseAssetNames().slice(0, 2));
+  });
+
+  test('needs --existing', () => {
+    const result = spawnSync('node', [script, 'missing'], { encoding: 'utf8' });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /missing needs --existing/);
+  });
+});
+
+function workflow(name: string): string {
+  return readFileSync(new URL(`../.github/workflows/${name}`, import.meta.url), 'utf8');
+}
+
+function job(text: string, name: string): string {
+  const match = text.match(new RegExp(`^  ${name}:\\n([\\s\\S]*?)(?=^  [\\w-]+:\\n|(?![\\s\\S]))`, 'm'));
+  assert.ok(match, `job ${name} not found`);
+  return match[1];
+}
+
+describe('release-assets.yml', () => {
+  const text = workflow('release-assets.yml');
+
+  test('is a reusable workflow taking tag and sha', () => {
+    assert.match(text, /^on:\n {2}workflow_call:/m);
+    assert.match(text, /tag:\n[\s\S]*?required: true/);
+    assert.match(text, /sha:\n[\s\S]*?required: true/);
+  });
+
+  test('verify-assets always runs and fails on missing assets', () => {
+    const verify = job(text, 'verify-assets');
+    assert.match(verify, /if: \$\{\{ always\(\)/);
+    assert.match(verify, /exit 1/);
+  });
+
+  test('publish-assets runs after a failed build leg', () => {
+    const publish = job(text, 'publish-assets');
+    assert.match(publish, /if: \$\{\{ !cancelled\(\)/);
+    assert.doesNotMatch(publish, /needs\.build\.result == 'success'/);
+  });
+
+  test('downloads from the Release only after finding jat- assets there', () => {
+    const publish = job(text, 'publish-assets');
+    const guard = publish.indexOf("grep -q '^jat-'");
+    const download = publish.indexOf('gh release download');
+    assert.ok(guard > -1 && download > guard);
+    assert.match(publish, /shopt -s nullglob/);
+  });
+
+  test('publish-assets serializes uploads per tag without cancelling', () => {
+    const publish = job(text, 'publish-assets');
+    assert.match(publish, /group: release-assets-\$\{\{ inputs\.tag \}\}\n\s+cancel-in-progress: false/);
+  });
+
+  test('every gh release upload and download targets "${TAG}"', () => {
+    const commands = text.match(/gh release (upload|download) .*/g) ?? [];
+    assert.ok(commands.length >= 2);
+    for (const command of commands) assert.match(command, /gh release (upload|download) "\$\{TAG\}"/);
+    assert.match(text, /TAG: \$\{\{ inputs\.tag \}\}/);
+  });
+});
+
+describe('release.yml', () => {
+  const text = workflow('release.yml');
+
+  test('calls release-assets.yml and has no build job of its own', () => {
+    assert.match(text, /uses: \.\/\.github\/workflows\/release-assets\.yml/);
+    assert.doesNotMatch(text, /^ {2}build:/m);
+  });
+});
+
+describe('release-assets-repair.yml', () => {
+  const text = workflow('release-assets-repair.yml');
+
+  test('runs on a schedule and by hand', () => {
+    assert.match(text, /^ {2}schedule:\n {4}- cron:/m);
+    assert.match(text, /^ {2}workflow_dispatch:/m);
+  });
+
+  test('targets the latest release and calls release-assets.yml', () => {
+    assert.match(text, /gh release view --repo "\$\{GITHUB_REPOSITORY\}" --json tagName/);
+    assert.match(text, /uses: \.\/\.github\/workflows\/release-assets\.yml/);
+  });
+
+  test('does not share the release concurrency group', () => {
+    assert.match(text, /^concurrency:\n {2}group: release-assets-repair$/m);
+    assert.doesNotMatch(text, /group: release$/m);
+  });
+
+  test('never publishes, tags, creates a Release or runs the release guard', () => {
+    for (const forbidden of ['npm publish', 'release-guard', 'git tag', 'action-gh-release', 'gh release create']) {
+      assert.ok(!text.includes(forbidden), `contains ${forbidden}`);
+    }
   });
 });

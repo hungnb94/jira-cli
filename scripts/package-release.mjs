@@ -6,6 +6,7 @@
 //   node scripts/package-release.mjs pack --target <triple> --bin <path> --out <dir>
 //   node scripts/package-release.mjs sums --dir <dir>
 //   node scripts/package-release.mjs names
+//   node scripts/package-release.mjs missing --existing <file>
 //
 // Archives are written in plain Node (no system tar/zip) so every runner,
 // including Windows with Git Bash's GNU tar, produces the same layout.
@@ -48,6 +49,11 @@ export function sumsFile(entries) {
 
 export function releaseAssetNames() {
   return [...TARGETS.map(assetName), SUMS_FILE]
+}
+
+export function missingAssets(existing) {
+  const have = new Set(existing)
+  return releaseAssetNames().filter((name) => !have.has(name))
 }
 
 function octal(value, width) {
@@ -176,8 +182,16 @@ function main() {
       console.log(readFileSync(sums({ dir: resolve(args.dir) }), 'utf8'))
     } else if (command === 'names') {
       console.log(releaseAssetNames().join('\n'))
+    } else if (command === 'missing') {
+      if (!args.existing) throw new Error('missing needs --existing.')
+      const existing = readFileSync(resolve(args.existing), 'utf8').split('\n').filter(Boolean)
+      const missing = missingAssets(existing)
+      if (missing.length > 0) {
+        console.log(missing.join('\n'))
+        return 1
+      }
     } else {
-      throw new Error(`Unknown command '${command ?? ''}'. Use pack, sums or names.`)
+      throw new Error(`Unknown command '${command ?? ''}'. Use pack, sums, names or missing.`)
     }
     return 0
   } catch (error) {

@@ -1,0 +1,251 @@
+name: Release assets
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: Tag of the GitHub Release to complete
+        type: string
+        required: true
+      sha:
+        description: Commit of that tag to build from
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Check the release assets
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      should_build: ${{ steps.missing.outputs.should_build }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: List the assets the release misses
+        id: missing
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          if ! gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" > /dev/null 2>&1; then
+            echo "Release ${TAG} does not exist."
+            echo "## Release ${TAG} does not exist" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" --json assets --jq '.assets[].name' > existing
+          if node scripts/package-release.mjs missing --existing existing > missing.txt; then
+            echo "should_build=false" >> "$GITHUB_OUTPUT"
+          else
+            sed "s/^/Release ${TAG} misses /" missing.txt
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    name: Build ${{ matrix.target }}
+    needs: check
+    if: needs.check.outputs.should_build == 'true'
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: aarch64-apple-darwin
+            os: macos-latest
+          - target: x86_64-apple-darwin
+            os: macos-latest
+          - target: x86_64-unknown-linux-musl
+            os: ubuntu-latest
+          - target: aarch64-unknown-linux-musl
+            os: ubuntu-24.04-arm
+          - target: x86_64-pc-windows-msvc
+            os: windows-latest
+    defaults:
+      run:
+        shell: bash
+    env:
+      TARGET: ${{ matrix.target }}
+      VERSION: ${{ inputs.tag }}
+      BIN: rust/target/${{ matrix.target }}/release/jat${{ contains(matrix.target, 'windows') && '.exe' || '' }}
+    steps:
+      - name: Check out the release commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.sha }}
+          persist-credentials: false
+
+      # Older release commits predate scripts/package-release.mjs, so take it from
+      # the commit that triggered this run.
+      - name: Check out the packaging script
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: tools
+          persist-credentials: false
+
+      - name: Install musl tools
+        if: contains(matrix.target, 'linux-musl')
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y musl-tools
+          env_target="$(echo "${TARGET}" | tr '[:lower:]-' '[:upper:]_')"
+          echo "CC_${TARGET//-/_}=musl-gcc" >> "$GITHUB_ENV"
+          echo "CARGO_TARGET_${env_target}_LINKER=musl-gcc" >> "$GITHUB_ENV"
+
+      - name: Install the Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add "${TARGET}"
+
+      - name: Run cargo tests
+        working-directory: rust
+        run: cargo test --locked
+
+      - name: Build the release binary
+        working-directory: rust
+        run: cargo build --release --locked --target "${TARGET}"
+
+      - name: Check the binary version
+        run: |
+          # x86_64-apple-darwin is cross-built on an arm64 runner; it runs only under Rosetta.
+          if [ "${TARGET}" = x86_64-apple-darwin ] && ! arch -x86_64 /usr/bin/true 2> /dev/null; then
+            file "${BIN}"
+            file "${BIN}" | grep -q 'x86_64'
+            exit 0
+          fi
+          actual="$("${BIN}" --version | tr -d '\r')"
+          if [ "${actual}" != "${VERSION}" ]; then
+            echo "jat --version printed '${actual}', expected '${VERSION}'"
+            exit 1
+          fi
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+
+      - name: Package the binary
+        run: node tools/scripts/package-release.mjs pack --target "${TARGET}" --bin "${BIN}" --out dist
+
+      - name: Upload the archive
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: jat-${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+
+
+  publish-assets:
+    name: Publish binaries to the Release
+    needs: [check, build]
+    # !cancelled(): a failed build leg must not stop the archives that were built
+    # from shipping.
+    if: ${{ !cancelled() && needs.check.outputs.should_build == 'true' }}
+    runs-on: ubuntu-latest
+    concurrency:
+      group: release-assets-${{ inputs.tag }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      attestations: write
+      id-token: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+
+      - name: Download the archives built in this run
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: jat-*
+          path: built
+          merge-multiple: true
+
+      - name: Collect the archives of the release
+        id: collect
+        run: |
+          shopt -s nullglob
+          mkdir -p built dist
+          if gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" --json assets --jq '.assets[].name' | grep -q '^jat-'; then
+            gh release download "${TAG}" --repo "${GITHUB_REPOSITORY}" --pattern 'jat-*' --dir dist
+          fi
+          built=(built/*)
+          if [ "${#built[@]}" -gt 0 ]; then
+            cp "${built[@]}" dist/
+          fi
+          echo "has_built=$([ "${#built[@]}" -gt 0 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          archives=(dist/jat-*)
+          echo "has_archives=$([ "${#archives[@]}" -gt 0 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+      - name: Write and verify SHA256SUMS
+        if: steps.collect.outputs.has_archives == 'true'
+        run: |
+          node scripts/package-release.mjs sums --dir dist
+          (cd dist && sha256sum -c SHA256SUMS)
+
+      - name: Attest build provenance
+        if: steps.collect.outputs.has_built == 'true'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            built/jat-*.tar.gz
+            built/jat-*.zip
+
+      - name: Upload the assets to the Release
+        if: steps.collect.outputs.has_archives == 'true'
+        run: |
+          shopt -s nullglob
+          built=(built/*)
+          gh release upload "${TAG}" "${built[@]}" dist/SHA256SUMS --clobber --repo "${GITHUB_REPOSITORY}"
+
+  verify-assets:
+    name: Verify the release assets
+    needs: [check, build, publish-assets]
+    if: ${{ always() && needs.check.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+
+      - name: Fail when the release still misses assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" --json assets --jq '.assets[].name' > existing
+          if node scripts/package-release.mjs missing --existing existing > missing.txt; then
+            echo "Release ${TAG} has every asset." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          {
+            echo "## Release ${TAG} misses assets"
+            sed 's/^/- /' missing.txt
+          } >> "$GITHUB_STEP_SUMMARY"
+          cat missing.txt
+          exit 1
