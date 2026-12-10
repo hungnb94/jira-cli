@@ -155,6 +155,9 @@ jobs:
     # from shipping.
     if: ${{ !cancelled() && needs.check.outputs.should_build == 'true' }}
     runs-on: ubuntu-latest
+    concurrency:
+      group: release-assets-${{ inputs.tag }}
+      cancel-in-progress: false
     permissions:
       contents: write
       attestations: write

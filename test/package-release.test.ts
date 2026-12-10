@@ -207,6 +207,11 @@ describe('release-assets.yml', () => {
     assert.match(publish, /shopt -s nullglob/);
   });
 
+  test('publish-assets serializes uploads per tag without cancelling', () => {
+    const publish = job(text, 'publish-assets');
+    assert.match(publish, /group: release-assets-\$\{\{ inputs\.tag \}\}\n\s+cancel-in-progress: false/);
+  });
+
   test('every gh release upload and download targets "${TAG}"', () => {
     const commands = text.match(/gh release (upload|download) .*/g) ?? [];
     assert.ok(commands.length >= 2);
@@ -235,6 +240,11 @@ describe('release-assets-repair.yml', () => {
   test('targets the latest release and calls release-assets.yml', () => {
     assert.match(text, /gh release view --repo "\$\{GITHUB_REPOSITORY\}" --json tagName/);
     assert.match(text, /uses: \.\/\.github\/workflows\/release-assets\.yml/);
+  });
+
+  test('does not share the release concurrency group', () => {
+    assert.match(text, /^concurrency:\n {2}group: release-assets-repair$/m);
+    assert.doesNotMatch(text, /group: release$/m);
   });
 
   test('never publishes, tags, creates a Release or runs the release guard', () => {
