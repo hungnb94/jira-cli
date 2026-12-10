@@ -88,7 +88,9 @@ fn update_only_options_are_unknown_for_other_commands() {
         assert_eq!(result.code, 1);
         assert_eq!(result.out, "");
         assert!(
-            result.err.starts_with(&format!("jat: Unknown option '{option}'")),
+            result
+                .err
+                .starts_with(&format!("jat: Unknown option '{option}'")),
             "{}",
             result.err
         );

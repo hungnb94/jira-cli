@@ -242,7 +242,10 @@ fn a_build_newer_than_the_latest_release_says_so_and_changes_nothing() {
     let outcome = run_update(&http, &exe, "0.6.0", &["update"]);
     assert_eq!(
         (outcome.code, outcome.out.as_str()),
-        (0, "jat 0.6.0 is newer than the latest release 0.5.0; nothing to do\n")
+        (
+            0,
+            "jat 0.6.0 is newer than the latest release 0.5.0; nothing to do\n"
+        )
     );
     assert_eq!(fs::read(&exe).unwrap(), b"old");
     assert_eq!(http.sent.borrow().len(), 2);

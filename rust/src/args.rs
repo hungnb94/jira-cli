@@ -155,9 +155,12 @@ fn reject_update_only_options(parsed: &ParsedArgs) -> Result<(), ParseError> {
     if parsed.positionals.first().map(String::as_str) == Some("update") {
         return Ok(());
     }
-    let misplaced = [("--check", parsed.values.check), ("--force", parsed.values.force)]
-        .into_iter()
-        .find_map(|(name, given)| given.then_some(name));
+    let misplaced = [
+        ("--check", parsed.values.check),
+        ("--force", parsed.values.force),
+    ]
+    .into_iter()
+    .find_map(|(name, given)| given.then_some(name));
     match misplaced {
         Some(name) => Err(unknown_option(name)),
         None => Ok(()),
