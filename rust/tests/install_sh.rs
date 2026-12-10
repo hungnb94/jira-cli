@@ -1,3 +1,5 @@
+#![cfg(unix)]
+
 use flate2::{Compression, write::GzEncoder};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
