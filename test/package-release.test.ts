@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { chmodSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -122,5 +122,48 @@ describe('names', () => {
     const workflow = readFileSync(new URL('../.github/workflows/release.yml', import.meta.url), 'utf8');
     const matrix = [...workflow.matchAll(/^\s+- target: (\S+)$/gm)].map((m) => m[1]);
     assert.deepEqual([...matrix].sort(), [...pr.TARGETS].sort());
+  });
+});
+
+describe('missingAssets', () => {
+  const all: string[] = pr.releaseAssetNames();
+
+  test('is empty when every asset is present', () => {
+    assert.deepEqual(pr.missingAssets(all), []);
+  });
+
+  test('lists a missing archive and SHA256SUMS', () => {
+    const have = all.filter((name) => name !== 'jat-aarch64-apple-darwin.tar.gz' && name !== 'SHA256SUMS');
+    assert.deepEqual(pr.missingAssets(have), ['jat-aarch64-apple-darwin.tar.gz', 'SHA256SUMS']);
+  });
+
+  test('ignores extra assets', () => {
+    assert.deepEqual(pr.missingAssets([...all, 'notes.txt']), []);
+  });
+});
+
+describe('missing command', () => {
+  function run(existing: string[]) {
+    const file = join(tempDir(), 'existing');
+    writeFileSync(file, existing.join('\n') + '\n\n');
+    return spawnSync('node', [script, 'missing', '--existing', file], { encoding: 'utf8' });
+  }
+
+  test('exits 0 and prints nothing when nothing is missing', () => {
+    const result = run(pr.releaseAssetNames());
+    assert.equal(result.status, 0);
+    assert.equal(result.stdout, '');
+  });
+
+  test('exits 1 and prints each missing name', () => {
+    const result = run(pr.releaseAssetNames().slice(2));
+    assert.equal(result.status, 1);
+    assert.deepEqual(result.stdout.trim().split('\n'), pr.releaseAssetNames().slice(0, 2));
+  });
+
+  test('needs --existing', () => {
+    const result = spawnSync('node', [script, 'missing'], { encoding: 'utf8' });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /missing needs --existing/);
   });
 });
