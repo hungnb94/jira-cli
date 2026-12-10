@@ -28,7 +28,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ matrix.node }}
 
@@ -95,7 +95,7 @@ jobs:
         run: cargo build --release --locked
 
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
 
@@ -106,3 +106,35 @@ jobs:
         env:
           JAT_BIN: ${{ github.workspace }}/rust/target/release/jat${{ runner.os == 'Windows' && '.exe' || '' }}
         run: npm run test:contract
+
+  install-sh:
+    name: install.sh (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Lint install.sh
+        if: runner.os == 'Linux'
+        run: shellcheck -s sh install.sh
+
+      - name: Install the latest release with install.sh
+        env:
+          JAT_INSTALL_DIR: ${{ runner.temp }}/jat-bin
+        run: sh install.sh
+
+      - name: Check jat --version matches the latest release tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)"
+          expected="${tag#v}"
+          actual="$("$RUNNER_TEMP/jat-bin/jat" --version)"
+          if [ "$actual" != "$expected" ]; then
+            echo "jat --version printed '${actual}', expected '${expected}'"
+            exit 1
+          fi
