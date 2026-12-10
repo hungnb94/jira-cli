@@ -1,5 +1,3 @@
-use std::fs;
-
 struct Outcome {
     code: i32,
     out: String,
@@ -18,13 +16,8 @@ fn run(args: &[&str]) -> Outcome {
     }
 }
 
-fn node_usage() -> String {
-    let source = fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../src/cli.ts"))
-        .unwrap()
-        .replace("\r\n", "\n");
-    let start = source.find("const USAGE = `").unwrap() + "const USAGE = `".len();
-    let len = source[start..].find("`;").unwrap();
-    format!("{}\n", &source[start..start + len])
+fn usage() -> String {
+    format!("{}\n", jat::usage::USAGE)
 }
 
 fn assert_outcome(args: &[&str], code: i32, out: &str, err: &str) {
@@ -49,21 +42,16 @@ fn version_flags_print_the_cargo_version() {
 }
 
 #[test]
-fn help_flags_and_no_arguments_print_the_node_usage() {
-    let usage = node_usage();
+fn help_flags_and_no_arguments_print_the_usage() {
+    let usage = usage();
     for args in [&["--help"][..], &["-h"], &[]] {
         assert_outcome(args, 0, &usage, "");
     }
 }
 
 #[test]
-fn usage_constant_matches_the_node_source() {
-    assert_eq!(format!("{}\n", jat::usage::USAGE), node_usage());
-}
-
-#[test]
 fn unknown_commands_print_the_usage_to_stderr_and_exit_2() {
-    let usage = node_usage();
+    let usage = usage();
     for args in [&["nope"][..], &["auth"], &["auth", "nope"]] {
         assert_outcome(args, 2, "", &usage);
     }
