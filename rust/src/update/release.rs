@@ -39,7 +39,6 @@ fn describe(url: &str, error: RedirectError) -> String {
     }
 }
 
-/// Requests carry no credentials: `basic` is never set.
 fn fetch(http: &dyn Http, url: &str, max_bytes: u64) -> Result<(String, Vec<u8>), String> {
     check_github_url(url)?;
     let followed = redirect::follow(http, Request::get(url, None, "*/*"), check_github_url)
