@@ -1,8 +1,5 @@
 name: Release assets
 
-# Called by release.yml for a new release and by release-assets-repair.yml for the
-# latest release.
-
 on:
   workflow_call:
     inputs:
