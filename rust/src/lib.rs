@@ -27,6 +27,7 @@ fn process_env(name: &str) -> Option<String> {
 
 /// Runs with the real process environment, stdin, child processes and platform.
 pub fn run(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i32 {
+    update::install::cleanup_at_startup();
     let stdin = io::stdin();
     let stdin_is_tty = stdin.is_terminal();
     let mut input = stdin.lock();
