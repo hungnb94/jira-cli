@@ -112,8 +112,22 @@ jat get PROJ-5140                       # into ./PROJ-5140/
 jat get PROJ-5140 --filter mp4 --out ~/Downloads/PROJ-5140 --json
 jat upload PROJ-5140 crash.log screen.png   # prints id, size, type and name of each new attachment
 jat upload PROJ-5140 build.zip --json       # same shape as jat list --json
+jat update                              # standalone binary only: install the latest release
 jat --version                           # installed version, e.g. 0.3.0
 ```
+
+### Updating
+
+`jat update` replaces the standalone `jat` binary (from `install.sh` or the prebuilt archives) with the latest GitHub Release, after checking its SHA-256 against `SHA256SUMS`.
+
+```bash
+jat update                  # install the latest release
+jat update --check          # only look; exit 0 = up to date, 10 = update available, 1 = error
+jat update 0.3.0            # install a specific version
+jat update 0.2.0 --force    # needed to go to a lower version than the installed one
+```
+
+It works only for the binary installed with `install.sh` or the prebuilt archives. An npm install updates with `npm install -g @hungnb94/jat@latest`; `jat update` there prints that hint and exits 1.
 
 ## Contributing
 
