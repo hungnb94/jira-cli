@@ -1,9 +1,5 @@
 #!/bin/sh
 
-set -eu
-
-REPO_RELEASES=https://github.com/hungnb94/jira-cli/releases
-
 say() {
   printf 'jat-install: %s\n' "$*"
 }
@@ -46,13 +42,15 @@ sha256_of() {
 }
 
 main() {
+  set -eu
+  releases=https://github.com/hungnb94/jira-cli/releases
   target=$(detect_target)
   asset="jat-$target.tar.gz"
   dir=${JAT_INSTALL_DIR:-$HOME/.local/bin}
   if [ -n "${JAT_VERSION:-}" ]; then
-    base="$REPO_RELEASES/download/$JAT_VERSION"
+    base="$releases/download/$JAT_VERSION"
   else
-    base="$REPO_RELEASES/latest/download"
+    base="$releases/latest/download"
   fi
 
   tmp=$(mktemp -d)
