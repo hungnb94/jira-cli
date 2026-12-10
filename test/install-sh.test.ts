@@ -55,6 +55,7 @@ interface RunOpts {
   home?: string;
   inPath?: boolean;
   downloader?: 'curl' | 'wget' | 'none';
+  failCopy?: boolean;
 }
 
 function run(os: string, cpu: string, opts: RunOpts = {}): Run {
@@ -89,6 +90,15 @@ echo "$1" >> '${log}'
 src='${files}'/\${1##*/}
 [ -f "$src" ] || exit 22
 cp "$src" "$out"
+`,
+  );
+  if (opts.failCopy) executable(
+    join(bin, 'cp'),
+    `#!/bin/sh
+case "$2" in
+  *jat.new) echo partial > "$2"; exit 1 ;;
+esac
+exec /bin/cp "$@"
 `,
   );
   const home = opts.home ?? join(root, 'home');
@@ -171,6 +181,14 @@ describe('install.sh', () => {
     const r = run('Linux', 'x86_64', { corrupt: true, env: { TMPDIR: tmp } });
     assert.notEqual(r.status, 0);
     assert.deepEqual(readdirSync(tmp), []);
+  });
+
+  test('removes the partial jat.new when copying into the install dir fails', () => {
+    const r = run('Linux', 'x86_64', { failCopy: true });
+    assert.notEqual(r.status, 0);
+    assert.match(r.out, /could not install/);
+    assert.equal(existsSync(join(r.dir, 'jat.new')), false);
+    assert.equal(existsSync(join(r.dir, 'jat')), false);
   });
 
   test('names the OS and CPU when the platform is unsupported', () => {

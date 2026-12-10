@@ -70,8 +70,10 @@ main() {
   tar -xzf "$tmp/$asset" -C "$tmp/unpack" jat
   chmod 755 "$tmp/unpack/jat"
   mkdir -p "$dir"
-  cp "$tmp/unpack/jat" "$dir/jat.new"
-  mv -f "$dir/jat.new" "$dir/jat"
+  if ! { cp "$tmp/unpack/jat" "$dir/jat.new" && mv -f "$dir/jat.new" "$dir/jat"; }; then
+    rm -f "$dir/jat.new"
+    err "could not install jat into $dir"
+  fi
 
   say "installed $("$dir/jat" --version 2>/dev/null || echo jat) to $dir/jat"
   case ":$PATH:" in
