@@ -68,8 +68,15 @@ fn try_run(args: &ParsedArgs, ctx: &mut Ctx, env: &UpdateEnv) -> Result<i32, Str
         Some(version) => version,
         None => release::latest_version(ctx.http)?,
     };
-    if desired == current || (requested.is_none() && desired < current) {
+    if desired == current {
         say(ctx, &format!("already up to date ({current})"));
+        return Ok(0);
+    }
+    if requested.is_none() && desired < current {
+        say(
+            ctx,
+            &format!("jat {current} is newer than the latest release {desired}; nothing to do"),
+        );
         return Ok(0);
     }
     if desired < current {

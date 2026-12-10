@@ -235,6 +235,20 @@ fn already_up_to_date_changes_nothing_and_downloads_nothing() {
 }
 
 #[test]
+fn a_build_newer_than_the_latest_release_says_so_and_changes_nothing() {
+    let dir = temp_dir();
+    let exe = exe_in(&dir);
+    let http = FakeHttp::default().latest("0.5.0");
+    let outcome = run_update(&http, &exe, "0.6.0", &["update"]);
+    assert_eq!(
+        (outcome.code, outcome.out.as_str()),
+        (0, "jat 0.6.0 is newer than the latest release 0.5.0; nothing to do\n")
+    );
+    assert_eq!(fs::read(&exe).unwrap(), b"old");
+    assert_eq!(http.sent.borrow().len(), 1);
+}
+
+#[test]
 fn check_with_a_version_is_rejected_without_any_request() {
     let dir = temp_dir();
     let exe = exe_in(&dir);
