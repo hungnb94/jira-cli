@@ -59,6 +59,9 @@ fn try_run(args: &ParsedArgs, ctx: &mut Ctx, env: &UpdateEnv) -> Result<i32, Str
     let current = Version::parse(env.current)?;
     let requested = requested_version(args)?;
     if args.values.check {
+        if requested.is_some() {
+            return Err("--check does not take a version".to_string());
+        }
         return check(ctx, current);
     }
     let desired = match requested {

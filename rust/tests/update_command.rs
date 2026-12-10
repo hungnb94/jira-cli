@@ -235,6 +235,19 @@ fn already_up_to_date_changes_nothing_and_downloads_nothing() {
 }
 
 #[test]
+fn check_with_a_version_is_rejected_without_any_request() {
+    let dir = temp_dir();
+    let exe = exe_in(&dir);
+    let http = FakeHttp::default();
+    let outcome = run_update(&http, &exe, "0.6.0", &["update", "1.2.0", "--check"]);
+    assert_eq!(
+        (outcome.code, outcome.err.as_str()),
+        (1, "jat: --check does not take a version\n")
+    );
+    assert!(http.sent.borrow().is_empty());
+}
+
+#[test]
 fn check_exits_10_when_a_newer_version_exists_and_changes_nothing() {
     let dir = temp_dir();
     let exe = exe_in(&dir);
