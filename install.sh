@@ -52,7 +52,6 @@ latest_tag() {
 skill_command="npx skills add hungnb94/jira-cli --skill jira-attachments"
 
 install_skill() {
-  tag=${JAT_VERSION:-$(latest_tag)}
   [ -n "$tag" ] || { say "could not resolve the release tag; install the skill with: $skill_command"; return 0; }
   skill_dir=${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills/jira-attachments
   url="https://raw.githubusercontent.com/hungnb94/jira-cli/$tag/skills/jira-attachments/SKILL.md"
@@ -85,8 +84,9 @@ main() {
   target=$(detect_target)
   asset="jat-$target.tar.gz"
   dir=${JAT_INSTALL_DIR:-$HOME/.local/bin}
-  if [ -n "${JAT_VERSION:-}" ]; then
-    base="$releases/download/$JAT_VERSION"
+  tag=${JAT_VERSION:-$(latest_tag)}
+  if [ -n "$tag" ]; then
+    base="$releases/download/$tag"
   else
     base="$releases/latest/download"
   fi

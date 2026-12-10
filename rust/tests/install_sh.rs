@@ -153,9 +153,20 @@ fn run(os: &str, cpu: &str, opts: Opts) -> Run {
         executable(
             &bin.join("wget"),
             &format!(
-                "#!/bin/sh\necho \"$3\" >> '{log}'\nsrc='{files}'/${{3##*/}}\n[ -f \"$src\" ] || exit 8\ncp \"$src\" \"$2\"\n",
+                "#!/bin/sh
+if [ \"$1\" = -S ]; then
+  echo \"$4\" >> '{log}'
+  printf 'HTTP/1.1 302 Found\\n  Location: {RELEASES}/tag/{version}\\n' >&2
+  exit 8
+fi
+echo \"$3\" >> '{log}'
+src='{files}'/${{3##*/}}
+[ -f \"$src\" ] || exit 8
+cp \"$src\" \"$2\"
+",
                 log = log.display(),
-                files = files.display()
+                files = files.display(),
+                version = opts.version
             ),
         );
     }
@@ -268,7 +279,7 @@ fn tty_answering(answer: &str) -> PathBuf {
 }
 
 #[test]
-fn maps_each_platform_to_its_target_from_the_latest_release() {
+fn maps_each_platform_to_its_target_from_the_resolved_latest_tag() {
     let cases = [
         ("Darwin", "arm64", "aarch64-apple-darwin"),
         ("Darwin", "x86_64", "x86_64-apple-darwin"),
@@ -282,8 +293,9 @@ fn maps_each_platform_to_its_target_from_the_latest_release() {
         let mut urls = r.urls.clone();
         urls.sort();
         let mut expected = vec![
-            format!("{RELEASES}/latest/download/{}", asset_name(target)),
-            format!("{RELEASES}/latest/download/SHA256SUMS"),
+            format!("{RELEASES}/latest"),
+            format!("{RELEASES}/download/1.2.3/{}", asset_name(target)),
+            format!("{RELEASES}/download/1.2.3/SHA256SUMS"),
         ];
         expected.sort();
         assert_eq!(urls, expected, "{os} {cpu}");
@@ -370,7 +382,7 @@ fn downloads_with_wget_when_curl_is_missing() {
         },
     );
     assert_eq!(r.status, Some(0), "{}", r.out);
-    assert_eq!(r.urls.len(), 2, "{:?}", r.urls);
+    assert_eq!(r.urls.len(), 3, "{:?}", r.urls);
     assert_eq!(version(&r.dir.join("jat")), "jat 1.2.3");
 }
 
@@ -552,7 +564,7 @@ fn without_a_tty_the_skill_is_skipped_and_nothing_is_asked() {
     assert_eq!(r.status, Some(0), "{}", r.out);
     assert!(!skill_path(&r).exists());
     assert!(!r.out.contains("[y/N]"));
-    assert_eq!(r.urls.len(), 2, "{:?}", r.urls);
+    assert_eq!(r.urls.len(), 3, "{:?}", r.urls);
 }
 
 #[test]
@@ -607,4 +619,43 @@ fn an_empty_tty_answer_skips_the_skill() {
     assert_eq!(r.status, Some(0), "{}", r.out);
     assert!(!skill_path(&r).exists());
     assert!(r.out.contains("npx skills add"));
+}
+
+#[test]
+fn the_skill_and_the_binary_come_from_the_same_tag_resolved_once() {
+    let r = run(
+        "Linux",
+        "x86_64",
+        Opts {
+            env: vec![("JAT_INSTALL_SKILL", "1".into())],
+            version: "4.5.6",
+            ..Opts::default()
+        },
+    );
+    assert_eq!(r.status, Some(0), "{}", r.out);
+    let lookups = r
+        .urls
+        .iter()
+        .filter(|u| *u == &format!("{RELEASES}/latest"));
+    assert_eq!(lookups.count(), 1, "{:?}", r.urls);
+    assert!(
+        r.urls.iter().all(|u| !u.contains("/latest/download/")),
+        "{:?}",
+        r.urls
+    );
+    assert!(
+        r.urls.contains(&format!(
+            "{RELEASES}/download/4.5.6/{}",
+            asset_name("x86_64-unknown-linux-musl")
+        )),
+        "{:?}",
+        r.urls
+    );
+    assert!(
+        r.urls
+            .contains(&format!("{RAW}/4.5.6/skills/jira-attachments/SKILL.md")),
+        "{:?}",
+        r.urls
+    );
+    assert_eq!(version(&r.dir.join("jat")), "jat 4.5.6");
 }
