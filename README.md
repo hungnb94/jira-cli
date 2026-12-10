@@ -22,10 +22,34 @@ Download and upload Jira Cloud attachments without exposing the API token. Writt
 
 ## Setup
 
+On macOS or Linux, install the standalone binary (no Node needed):
+
 ```bash
-npm install -g @hungnb94/jat
+curl -fsSL https://raw.githubusercontent.com/hungnb94/jira-cli/main/install.sh | sh
 jat auth login --site your-site.atlassian.net --email you@company.com
 ```
+
+Or with npm:
+
+```bash
+npm install -g @hungnb94/jat
+```
+
+`install.sh` picks the asset for your OS and CPU, checks it against `SHA256SUMS`, and installs `jat` to `~/.local/bin` without sudo. It prints a hint when that directory is not on your `PATH`. Run it again to upgrade.
+
+- `JAT_INSTALL_DIR=/some/dir` installs somewhere else: `curl -fsSL .../install.sh | JAT_INSTALL_DIR=~/bin sh`.
+- `JAT_VERSION=0.5.4` installs that release instead of the latest.
+- To uninstall, delete the binary: `rm ~/.local/bin/jat` (or `$JAT_INSTALL_DIR/jat`).
+
+To read the script before running it:
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/hungnb94/jira-cli/main/install.sh
+less install.sh
+sh install.sh
+```
+
+The script checks only the SHA-256 sum. To also check the build provenance, download the asset and run `gh attestation verify <asset> --repo hungnb94/jira-cli` (see below).
 
 ### Prebuilt binaries
 
