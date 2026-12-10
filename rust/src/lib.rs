@@ -11,6 +11,7 @@ pub mod jira_client;
 pub mod multipart;
 pub mod redirect;
 pub mod safe_name;
+pub mod update;
 pub mod upload;
 pub mod usage;
 
