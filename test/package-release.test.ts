@@ -223,3 +223,23 @@ describe('release.yml', () => {
     assert.doesNotMatch(text, /^ {2}build:/m);
   });
 });
+
+describe('release-assets-repair.yml', () => {
+  const text = workflow('release-assets-repair.yml');
+
+  test('runs on a schedule and by hand', () => {
+    assert.match(text, /^ {2}schedule:\n {4}- cron:/m);
+    assert.match(text, /^ {2}workflow_dispatch:/m);
+  });
+
+  test('targets the latest release and calls release-assets.yml', () => {
+    assert.match(text, /gh release view --repo "\$\{GITHUB_REPOSITORY\}" --json tagName/);
+    assert.match(text, /uses: \.\/\.github\/workflows\/release-assets\.yml/);
+  });
+
+  test('never publishes, tags, creates a Release or runs the release guard', () => {
+    for (const forbidden of ['npm publish', 'release-guard', 'git tag', 'action-gh-release', 'gh release create']) {
+      assert.ok(!text.includes(forbidden), `contains ${forbidden}`);
+    }
+  });
+});
