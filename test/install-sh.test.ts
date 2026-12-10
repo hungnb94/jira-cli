@@ -133,3 +133,12 @@ describe('install.sh', () => {
     assert.doesNotMatch(run('Linux', 'x86_64', { inPath: true }).out, /export PATH=/);
   });
 });
+
+describe('install.sh target contract', () => {
+  test('case arms cover exactly the non-Windows release TARGETS', () => {
+    const script = readFileSync(installSh, 'utf8');
+    const armTargets = new Set([...script.matchAll(/\)\s*echo\s+([a-z0-9_]+-[a-z0-9_-]+)\s*;;/g)].map((m) => m[1]));
+    const releaseTargets = new Set(pr.TARGETS.filter((t: string) => !t.includes('windows')));
+    assert.deepEqual([...armTargets].sort(), [...releaseTargets].sort());
+  });
+});
