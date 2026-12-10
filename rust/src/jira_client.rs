@@ -8,11 +8,10 @@ use serde_json::Value;
 use crate::ctx::{Body, Http, RawResponse, Request};
 use crate::http::{check_url, without_query};
 use crate::multipart;
+use crate::redirect::{self, REDIRECT_STATUSES, RedirectError, origin_of, path_of};
 use crate::safe_name::printable;
 use crate::upload::UploadFile;
 
-const REDIRECT_STATUSES: [u16; 5] = [301, 302, 303, 307, 308];
-const MAX_REDIRECTS: usize = 5;
 const MAX_DETAIL_CHARS: usize = 300;
 const MAX_DETAIL_BODY_BYTES: u64 = 16 * 1024;
 
@@ -113,109 +112,6 @@ fn js_string<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Er
         Value::String(text) => text,
         other => other.to_string(),
     })
-}
-
-struct Url<'a> {
-    scheme: String,
-    authority: &'a str,
-    rest: &'a str,
-}
-
-fn split_url(url: &str) -> Url<'_> {
-    let (scheme, after) = url.split_once("://").unwrap_or(("", url));
-    let end = after.find(['/', '?', '#']).unwrap_or(after.len());
-    Url {
-        scheme: scheme.to_ascii_lowercase(),
-        authority: &after[..end],
-        rest: &after[end..],
-    }
-}
-
-/// `URL.origin`: lowercase host, no credentials, no default port.
-fn origin_of(url: &str) -> String {
-    let parts = split_url(url);
-    let host_and_port = parts
-        .authority
-        .rsplit_once('@')
-        .map_or(parts.authority, |(_, host)| host)
-        .to_ascii_lowercase();
-    let default_port = if parts.scheme == "https" {
-        ":443"
-    } else {
-        ":80"
-    };
-    let host = host_and_port
-        .strip_suffix(default_port)
-        .unwrap_or(&host_and_port);
-    format!("{}://{host}", parts.scheme)
-}
-
-fn path_of(url: &str) -> String {
-    let path = without_query(split_url(url).rest);
-    if path.is_empty() { "/" } else { path }.to_string()
-}
-
-fn has_scheme(location: &str) -> bool {
-    location.split_once(':').is_some_and(|(scheme, _)| {
-        scheme.starts_with(|c: char| c.is_ascii_alphabetic())
-            && scheme
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
-    })
-}
-
-fn resolve(base: &str, location: &str) -> String {
-    let parts = split_url(base);
-    if location.starts_with('?') {
-        return format!("{}{location}", without_query(base));
-    }
-    let joined = if has_scheme(location) {
-        location.to_string()
-    } else if location.starts_with("//") {
-        format!("{}:{location}", parts.scheme)
-    } else if location.starts_with('/') {
-        format!("{}://{}{location}", parts.scheme, parts.authority)
-    } else {
-        let path = without_query(parts.rest);
-        let directory = &path[..path.rfind('/').map_or(0, |at| at + 1)];
-        let directory = if directory.is_empty() { "/" } else { directory };
-        format!(
-            "{}://{}{directory}{location}",
-            parts.scheme, parts.authority
-        )
-    };
-    let parts = split_url(&joined);
-    let path_end = parts.rest.find(['?', '#']).unwrap_or(parts.rest.len());
-    let (path, tail) = parts.rest.split_at(path_end);
-    format!(
-        "{}://{}{}{tail}",
-        parts.scheme,
-        parts.authority,
-        remove_dot_segments(path)
-    )
-}
-
-/// RFC 3986 section 5.2.4, which `new URL` applies to every resolved path.
-fn remove_dot_segments(path: &str) -> String {
-    let mut output: Vec<&str> = Vec::new();
-    let segments: Vec<&str> = path.split('/').skip(1).collect();
-    for (index, segment) in segments.iter().enumerate() {
-        let last = index + 1 == segments.len();
-        match *segment {
-            "." => {}
-            ".." => {
-                output.pop();
-            }
-            other => {
-                output.push(other);
-                continue;
-            }
-        }
-        if last {
-            output.push("");
-        }
-    }
-    format!("/{}", output.join("/"))
 }
 
 /// `HttpError` in `src/jira-client.ts`: origin and path only, never the query of a signed URL.
@@ -525,37 +421,29 @@ impl<'a> JiraClient<'a> {
         }
     }
 
-    /// Follows redirects by hand: the content URL redirects to a signed media URL on another
-    /// host, and the Authorization header must not travel to any origin other than the API base.
+    /// The content URL redirects to a signed media URL on another host, and the Authorization
+    /// header must not travel to any origin other than the API base.
     pub fn open_attachment(&self, id: &str) -> Result<Box<dyn Read>, String> {
         check_attachment_id(id)?;
-        let mut url = self.url(&format!("/rest/api/3/attachment/content/{id}"));
-        let mut basic = Some((self.email.as_str(), self.token.as_str()));
-        for _ in 0..=MAX_REDIRECTS {
-            let response = self.http.send(Request::get(&url, basic, "*/*"))?;
-            if !REDIRECT_STATUSES.contains(&response.status) {
-                if !is_ok(response.status) {
-                    return Err(HttpError {
-                        method: "GET".to_string(),
-                        status: response.status,
-                        url,
-                        detail: None,
-                    }
-                    .to_string());
+        let url = self.url(&format!("/rest/api/3/attachment/content/{id}"));
+        let basic = Some((self.email.as_str(), self.token.as_str()));
+        let followed = redirect::follow(self.http, Request::get(&url, basic, "*/*"), check_url)
+            .map_err(|error| match error {
+                RedirectError::MissingLocation => {
+                    format!("Redirect without Location for attachment {id}")
                 }
-                return Ok(response.body);
+                RedirectError::TooMany => format!("Too many redirects for attachment {id}"),
+                RedirectError::Other(message) => message,
+            })?;
+        if !is_ok(followed.response.status) {
+            return Err(HttpError {
+                method: "GET".to_string(),
+                status: followed.response.status,
+                url: followed.url,
+                detail: None,
             }
-            let location = response
-                .header("location")
-                .filter(|location| !location.is_empty())
-                .ok_or_else(|| format!("Redirect without Location for attachment {id}"))?;
-            let next = resolve(&url, location);
-            check_url(&next)?;
-            if origin_of(&next) != origin_of(&url) {
-                basic = None;
-            }
-            url = next;
+            .to_string());
         }
-        Err(format!("Too many redirects for attachment {id}"))
+        Ok(followed.response.body)
     }
 }

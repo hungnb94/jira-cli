@@ -1,6 +1,7 @@
 use ureq::{Agent, SendBody};
 
 use crate::ctx::{Http, RawResponse, Request};
+use crate::update::release::check_github_url;
 
 const ALLOWED_DOMAINS: [&str; 2] = ["atlassian.net", "atlassian.com"];
 const BASE64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -93,7 +94,7 @@ pub fn without_query(url: &str) -> &str {
 
 impl Http for UreqHttp {
     fn send(&self, request: Request) -> Result<RawResponse, String> {
-        check_url(request.url)?;
+        check_url(request.url).or_else(|_| check_github_url(request.url))?;
         let failed = |error: ureq::Error| {
             format!(
                 "{} {} failed: {error}",

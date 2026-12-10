@@ -11,6 +11,7 @@ export const USAGE = `Usage:
   jat list <KEY> [--json]
   jat get <KEY> [--out <dir>] [--filter <text>] [--max-size <MB>] [--json]
   jat upload <KEY> <file>... [--json]
+  jat update [--check] [<version>] [--force]
   jat --version
 
 The API token is read from a hidden prompt (or the first line of stdin) and stored only in the OS credential
@@ -65,12 +66,26 @@ export const CASES: Case[] = [
     expect: { code: 2, out: '', err: USAGE },
   })),
 
+  ...[['update'], ['update', '--check'], ['update', '1.2.3', '--force']].map((args): Case => ({
+    command: 'update-npm',
+    name: `${args.join(' ')} prints the npm hint and exits 1`,
+    args,
+    expect: { code: 1, out: '', err: /npm install -g @hungnb94\/jat@latest/ },
+  })),
+
   {
     command: 'unknown-option',
     name: 'an unknown option exits 1',
     args: ['list', 'PROJ-1', '--nope'],
     expect: { code: 1, err: /^jat: Unknown option '--nope'/ },
   },
+
+  ...['--check', '--force'].map((option): Case => ({
+    command: 'unknown-option',
+    name: `${option} is unknown outside jat update`,
+    args: ['list', 'PROJ-1', option],
+    expect: { code: 1, out: '', err: new RegExp(`^jat: Unknown option '${option}'`) },
+  })),
 
   ...(
     [

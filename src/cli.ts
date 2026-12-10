@@ -12,6 +12,7 @@ const USAGE = `Usage:
   jat list <KEY> [--json]
   jat get <KEY> [--out <dir>] [--filter <text>] [--max-size <MB>] [--json]
   jat upload <KEY> <file>... [--json]
+  jat update [--check] [<version>] [--force]
   jat --version
 
 The API token is read from a hidden prompt (or the first line of stdin) and stored only in the OS credential
@@ -53,6 +54,10 @@ export async function main(
     if (command === 'list') return await list(sub, values, io, credentials);
     if (command === 'get') return await get(sub, values, io, credentials);
     if (command === 'upload') return await upload(sub, positionals.slice(2), values, io, credentials);
+    if (command === 'update') {
+      io.err('jat update works only for the standalone binary. Update the npm package with: npm install -g @hungnb94/jat@latest');
+      return 1;
+    }
     io.err(USAGE);
     return 2;
   } catch (error) {
