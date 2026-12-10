@@ -238,7 +238,7 @@ cp \"$src\" \"$out\"
         .env("HOME", &home)
         .env("PATH", path)
         .env("CLAUDE_CONFIG_DIR", &claude_dir)
-        .env("JAT_TTY", tty);
+        .env("JAT_INSTALL_TTY", tty);
     for (key, value) in &opts.env {
         command.env(key, value);
     }

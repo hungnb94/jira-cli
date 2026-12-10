@@ -67,7 +67,7 @@ ask_skill() {
     1) install_skill; return 0 ;;
     0) return 0 ;;
   esac
-  tty=${JAT_TTY:-/dev/tty}
+  tty=${JAT_INSTALL_TTY:-/dev/tty}
   ( : <"$tty" ) 2>/dev/null || return 0
   printf 'Cài agent skill jira-attachments cho Claude Code? [y/N] '
   answer=
