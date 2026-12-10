@@ -119,7 +119,6 @@ jat update 0.3.0            # install a specific version
 jat update 0.2.0 --force    # needed to go to a lower version than the installed one
 ```
 
-
 ## Contributing
 
 - PR titles follow Conventional Commits (`feat:`, `fix:`, `docs:` …); CI checks this.
