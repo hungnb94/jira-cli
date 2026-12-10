@@ -41,6 +41,44 @@ sha256_of() {
   fi
 }
 
+latest_tag() {
+  if command -v curl >/dev/null 2>&1; then
+    curl -sI "$releases/latest" 2>/dev/null
+  else
+    wget -S --spider --max-redirect=0 "$releases/latest" 2>&1 || true
+  fi | awk 'tolower($1) == "location:" { sub(/\r$/, "", $2); n = split($2, p, "/"); print p[n] }' | tail -n 1
+}
+
+skill_command="npx skills add hungnb94/jira-cli --skill jira-attachments"
+
+install_skill() {
+  tag=${JAT_VERSION:-$(latest_tag)}
+  [ -n "$tag" ] || { say "could not resolve the release tag; install the skill with: $skill_command"; return 0; }
+  skill_dir=${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills/jira-attachments
+  url="https://raw.githubusercontent.com/hungnb94/jira-cli/$tag/skills/jira-attachments/SKILL.md"
+  if fetch "$url" "$tmp/SKILL.md" && mkdir -p "$skill_dir" && cp "$tmp/SKILL.md" "$skill_dir/SKILL.md"; then
+    say "installed the jira-attachments skill to $skill_dir/SKILL.md"
+  else
+    say "could not install the skill from $url; install it with: $skill_command"
+  fi
+}
+
+ask_skill() {
+  case "${JAT_INSTALL_SKILL:-}" in
+    1) install_skill; return 0 ;;
+    0) return 0 ;;
+  esac
+  tty=${JAT_TTY:-/dev/tty}
+  ( : <"$tty" ) 2>/dev/null || return 0
+  printf 'Cài agent skill jira-attachments cho Claude Code? [y/N] '
+  answer=
+  read -r answer <"$tty" || true
+  case "$answer" in
+    y | Y) install_skill ;;
+    *) say "skipped the skill; install it later with: $skill_command" ;;
+  esac
+}
+
 main() {
   set -eu
   releases=https://github.com/hungnb94/jira-cli/releases
@@ -80,6 +118,7 @@ main() {
     *":$dir:"*) ;;
     *) say "$dir is not on your PATH; add it with: export PATH=\"$dir:\$PATH\"" ;;
   esac
+  ask_skill
 }
 
 main "$@"
