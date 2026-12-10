@@ -1,8 +1,4 @@
 #!/bin/sh
-# Installs the jat binary from GitHub Releases:
-#   curl -fsSL https://raw.githubusercontent.com/hungnb94/jira-cli/main/install.sh | sh
-# JAT_INSTALL_DIR overrides the target directory (default: $HOME/.local/bin).
-# JAT_VERSION pins a release tag (default: latest).
 
 set -eu
 
