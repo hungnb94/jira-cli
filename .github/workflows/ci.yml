@@ -14,51 +14,6 @@ permissions:
   contents: read
 
 jobs:
-  test:
-    name: Test (${{ matrix.os }}, Node ${{ matrix.node }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest]
-        # 20 is the floor in package.json `engines`.
-        node: ['20', '22', '24']
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Setup Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: ${{ matrix.node }}
-
-      - name: Install dev dependencies
-        run: npm ci
-
-      - name: Type-check
-        run: npm run typecheck
-
-      - name: Run tests
-        run: npm test
-
-      - name: Build
-        run: npm run build
-
-      - name: Smoke test the CLI
-        run: node dist/bin.js --help
-
-      - name: Check jat --version matches package.json
-        run: |
-          expected="$(node -p 'require("./package.json").version')"
-          actual="$(node dist/bin.js --version)"
-          if [ "$actual" != "$expected" ]; then
-            echo "jat --version printed '${actual}', expected '${expected}'"
-            exit 1
-          fi
-
-      - name: Check the package contents
-        run: npm pack --dry-run
-
   rust:
     name: Rust (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -93,19 +48,6 @@ jobs:
       - name: Build the release binary
         working-directory: rust
         run: cargo build --release --locked
-
-      - name: Setup Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: '24'
-
-      - name: Install dev dependencies
-        run: npm ci
-
-      - name: Run the contract tests against the Rust binary
-        env:
-          JAT_BIN: ${{ github.workspace }}/rust/target/release/jat${{ runner.os == 'Windows' && '.exe' || '' }}
-        run: npm run test:contract
 
   install-sh:
     name: install.sh (${{ matrix.os }})

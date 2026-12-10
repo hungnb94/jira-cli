@@ -2,6 +2,8 @@ mod args;
 mod package;
 mod release_guard;
 mod version_check;
+#[cfg(test)]
+mod workflows;
 
 use std::process::ExitCode;
 

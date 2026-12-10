@@ -29,6 +29,11 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Install the Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+
       - name: List the assets the release misses
         id: missing
         env:
@@ -41,7 +46,7 @@ jobs:
             exit 1
           fi
           gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" --json assets --jq '.assets[].name' > existing
-          if node scripts/package-release.mjs missing --existing existing > missing.txt; then
+          if cargo run --locked --manifest-path rust/Cargo.toml -p xtask -- package missing --existing existing > missing.txt; then
             echo "should_build=false" >> "$GITHUB_OUTPUT"
           else
             sed "s/^/Release ${TAG} misses /" missing.txt
@@ -81,9 +86,9 @@ jobs:
           ref: ${{ inputs.sha }}
           persist-credentials: false
 
-      # Older release commits predate scripts/package-release.mjs, so take it from
-      # the commit that triggered this run.
-      - name: Check out the packaging script
+      # Older release commits predate xtask, so take it from the commit that
+      # triggered this run.
+      - name: Check out the packaging tool
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: tools
@@ -110,7 +115,7 @@ jobs:
 
       - name: Build the release binary
         working-directory: rust
-        run: cargo build --release --locked --target "${TARGET}"
+        run: cargo build --release --locked -p jat --target "${TARGET}"
 
       - name: Check the binary version
         run: |
@@ -126,13 +131,8 @@ jobs:
             exit 1
           fi
 
-      - name: Setup Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: '24'
-
       - name: Package the binary
-        run: node tools/scripts/package-release.mjs pack --target "${TARGET}" --bin "${BIN}" --out dist
+        run: cargo run --locked --manifest-path tools/rust/Cargo.toml -p xtask -- package pack --target "${TARGET}" --bin "${BIN}" --out dist
 
       - name: Upload the archive
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -165,10 +165,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Setup Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: '24'
+      - name: Install the Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
 
       - name: Download the archives built in this run
         continue-on-error: true
@@ -197,7 +197,7 @@ jobs:
       - name: Write and verify SHA256SUMS
         if: steps.collect.outputs.has_archives == 'true'
         run: |
-          node scripts/package-release.mjs sums --dir dist
+          cargo run --locked --manifest-path rust/Cargo.toml -p xtask -- package sums --dir dist
           (cd dist && sha256sum -c SHA256SUMS)
 
       - name: Attest build provenance
@@ -228,10 +228,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Setup Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: '24'
+      - name: Install the Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
 
       - name: Fail when the release still misses assets
         env:
@@ -239,7 +239,7 @@ jobs:
           TAG: ${{ inputs.tag }}
         run: |
           gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" --json assets --jq '.assets[].name' > existing
-          if node scripts/package-release.mjs missing --existing existing > missing.txt; then
+          if cargo run --locked --manifest-path rust/Cargo.toml -p xtask -- package missing --existing existing > missing.txt; then
             echo "Release ${TAG} has every asset." | tee -a "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
