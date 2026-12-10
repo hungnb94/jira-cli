@@ -1,10 +1,7 @@
 name: Release assets
 
-# Builds jat for each target from the release commit and uploads the archives,
-# SHA256SUMS and build provenance attestations to the GitHub Release of one tag.
-# It only ever uploads to that tag. Called by release.yml for a new release and by
-# release-assets-repair.yml for the latest release. The last job fails the run
-# when the Release still misses an asset.
+# Called by release.yml for a new release and by release-assets-repair.yml for the
+# latest release.
 
 on:
   workflow_call:

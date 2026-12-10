@@ -1,9 +1,6 @@
 name: Repair release assets
 
-# Daily check of the latest GitHub Release: when it misses a binary asset, build
-# and upload what is missing from the commit of its tag. It never publishes to npm,
-# tags, creates a Release or runs the release guard. Run it by hand with
-# `gh workflow run release-assets-repair.yml`.
+# Run it by hand with `gh workflow run release-assets-repair.yml`.
 
 on:
   schedule:
