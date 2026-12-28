@@ -23,6 +23,17 @@ fn is_id(text: &str) -> bool {
     !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit())
 }
 
+/// Transitions are never looked up by name; the error says where the id comes from.
+pub fn check_transition_id(id: &str, issue: &str) -> Result<(), String> {
+    if is_id(id) {
+        Ok(())
+    } else {
+        Err(format!(
+            "transition must be an ID; run: jira transition list {issue}"
+        ))
+    }
+}
+
 pub fn check_attachment_id(id: &str) -> Result<(), String> {
     if is_id(id) {
         Ok(())

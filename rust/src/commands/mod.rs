@@ -134,6 +134,20 @@ pub const COMMANDS: &[Command] = &[
         run: transition::list,
     },
     Command {
+        path: &["transition", "run"],
+        options: &[
+            value("fields-json"),
+            value("update-json"),
+            value("history-json"),
+            flag("json"),
+            flag("dry-run"),
+        ],
+        usage: "jira transition run <KEY> <ID> [--fields-json <file|->] [--update-json <file|->] [--history-json <file|->] [--json] [--dry-run]",
+        max_operands: 2,
+        syntax_exit: SYNTAX_EXIT,
+        run: transition::run,
+    },
+    Command {
         path: &["project", "list"],
         options: &[
             value("search"),
