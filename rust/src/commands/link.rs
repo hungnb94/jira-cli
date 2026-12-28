@@ -1,9 +1,9 @@
-use serde_json::Value;
+use serde_json::{Value, json};
 
-use super::input::operand;
-use super::shared::connect;
-use crate::api::keys::issue_key_or_id;
-use crate::api::request::ApiRequest;
+use super::input::{body, operand, required};
+use super::shared::{Performed, connect, perform};
+use crate::api::keys::{check_issue_key, issue_key_or_id};
+use crate::api::request::{ApiRequest, Method};
 use crate::args::ParsedArgs;
 use crate::cli_error::CliError;
 use crate::ctx::Ctx;
@@ -57,6 +57,38 @@ pub fn remote(args: &ParsedArgs, ctx: &mut Ctx) -> Result<i32, CliError> {
                 string_of(&link["object"]["url"]),
             ],
         );
+    }
+    Ok(0)
+}
+
+fn link_end(args: &ParsedArgs, option: &str) -> Result<String, CliError> {
+    let key = required(args, option)?.to_uppercase();
+    check_issue_key(&key)?;
+    Ok(key)
+}
+
+/// The inward issue is the blocker: "A is blocked by B" has inward B and outward A.
+pub fn add(args: &ParsedArgs, ctx: &mut Ctx) -> Result<i32, CliError> {
+    let link_type = required(args, "type")?;
+    let inward = link_end(args, "inward")?;
+    let outward = link_end(args, "outward")?;
+    let mut link = json!({
+        "type": {"name": link_type},
+        "inwardIssue": {"key": inward},
+        "outwardIssue": {"key": outward},
+    });
+    if let Some(comment) = body(args, ctx)? {
+        link["comment"] = json!({"body": comment});
+    }
+    let request = ApiRequest::write(Method::Post, "/rest/api/3/issueLink", link);
+    if let Performed::DryRun = perform(args, ctx, &request)? {
+        return Ok(0);
+    }
+    if args.has("json") {
+        let done = json!({"type": link_type, "inward": inward, "outward": outward});
+        render::json(ctx, &done, false);
+    } else {
+        render::line(ctx, &format!("linked {inward} and {outward} ({link_type})"));
     }
     Ok(0)
 }

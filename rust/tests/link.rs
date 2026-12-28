@@ -1,6 +1,6 @@
 mod common;
 
-use common::{API, run};
+use common::{API, run, run_logged_out};
 use serde_json::json;
 
 const TYPES: &str = r#"{"issueLinkTypes":[{"id":"1000","name":"Blocks","inward":"is blocked by","outward":"blocks"}]}"#;
@@ -62,4 +62,73 @@ fn no_remote_links_is_one_line_or_an_empty_list() {
     );
     let result = run(&["link", "remote", "PROJ-1", "--json"], &[(200, "[]")]);
     assert_eq!(result.json(), json!([]));
+}
+
+const ADD: [&str; 8] = [
+    "link",
+    "add",
+    "--type",
+    "Blocks",
+    "--inward",
+    "proj-2",
+    "--outward",
+    "PROJ-1",
+];
+
+#[test]
+fn link_add_sends_the_blocker_as_the_inward_issue() {
+    let result = run(&ADD, &[(201, "")]);
+    assert_eq!(
+        (result.code, result.out.as_str(), result.err.as_str()),
+        (0, "linked PROJ-2 and PROJ-1 (Blocks)\n", "")
+    );
+    assert_eq!(
+        result.requests(),
+        [format!("POST {API}/rest/api/3/issueLink")]
+    );
+    assert_eq!(
+        result.sent[0].body,
+        Some(json!({
+            "type": {"name": "Blocks"},
+            "inwardIssue": {"key": "PROJ-2"},
+            "outwardIssue": {"key": "PROJ-1"},
+        }))
+    );
+}
+
+#[test]
+fn link_add_sends_a_comment_as_adf() {
+    let argv = [&ADD[..], &["--body", "why", "--json"]].concat();
+    let result = run(&argv, &[(201, "")]);
+    assert_eq!(
+        result.json(),
+        json!({"type": "Blocks", "inward": "PROJ-2", "outward": "PROJ-1"})
+    );
+    let body = result.sent[0].body.as_ref().unwrap();
+    assert_eq!(body["comment"]["body"]["type"], "doc");
+}
+
+#[test]
+fn link_add_needs_every_end() {
+    let result = run(&["link", "add", "--type", "Blocks"], &[]);
+    assert_eq!(result.code, 2);
+    assert!(
+        result.err.starts_with("jira: Missing --inward\n"),
+        "{}",
+        result.err
+    );
+    assert!(result.sent.is_empty());
+}
+
+#[test]
+fn link_add_dry_run_needs_no_login() {
+    let argv = [&ADD[..], &["--dry-run"]].concat();
+    let result = run_logged_out(&argv);
+    assert_eq!(result.code, 0);
+    assert!(
+        result.out.starts_with("POST /rest/api/3/issueLink\n{"),
+        "{}",
+        result.out
+    );
+    assert!(result.sent.is_empty());
 }

@@ -31,6 +31,12 @@ pub fn operand<'a>(args: &'a ParsedArgs, index: usize, name: &str) -> Result<&'a
         .ok_or_else(|| usage(&format!("Missing {name}")))
 }
 
+/// The value of a flag that the command cannot do without.
+pub fn required<'a>(args: &'a ParsedArgs, option: &str) -> Result<&'a str, CliError> {
+    args.value(option)
+        .ok_or_else(|| usage(&format!("Missing --{option}")))
+}
+
 /// The content of a file, or of stdin for `-`.
 fn source(args: &ParsedArgs, ctx: &mut Ctx, path: &str) -> Result<String, CliError> {
     if path != "-" {

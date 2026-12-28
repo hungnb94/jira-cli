@@ -149,6 +149,23 @@ pub const COMMANDS: &[Command] = &[
         run: transition::run,
     },
     Command {
+        path: &["link", "add"],
+        options: &[
+            value("type"),
+            value("inward"),
+            value("outward"),
+            value("body"),
+            value("body-file"),
+            flag("adf"),
+            flag("json"),
+            flag("dry-run"),
+        ],
+        usage: "jira link add --type <name> --inward <KEY> --outward <KEY> [--body <text> | --body-file <file|->] [--adf] [--json] [--dry-run]\n      \"A is blocked by B\" is --inward B --outward A",
+        max_operands: 0,
+        syntax_exit: SYNTAX_EXIT,
+        run: link::add,
+    },
+    Command {
         path: &["link", "types"],
         options: &[flag("json")],
         usage: "jira link types [--json]",
