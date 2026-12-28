@@ -9,9 +9,8 @@ use crate::config::{self, Config};
 use crate::credential_store::{self, CredentialStore, LEGACY_STORE, StoreDeps};
 use crate::ctx::{Ctx, Http, HttpResponse};
 use crate::hidden_input::prompt_hidden;
+use crate::usage::SKILL_COMMAND;
 
-const SKILL_HINT: &str =
-    "Tip: add the agent skill with: npx skills add hungnb94/jira-cli --skill jira-attachments";
 const TOKEN_REJECTED: &str = "Token rejected. Check the email, the token, and that it has scopes read:jira-work and read:jira-user";
 
 pub fn status(_args: &ParsedArgs, ctx: &mut Ctx) -> Result<i32, CliError> {
@@ -123,7 +122,7 @@ fn try_login(args: &ParsedArgs, ctx: &mut Ctx) -> Result<(), String> {
     let name = user.unwrap_or(email);
     let _ = writeln!(ctx.out, "Logged in as {} via {api_base}", printable(&name));
     let _ = writeln!(ctx.out, "Token stored in {label}.");
-    let _ = writeln!(ctx.out, "{SKILL_HINT}");
+    let _ = writeln!(ctx.out, "Tip: add the agent skill with: {SKILL_COMMAND}");
     Ok(())
 }
 
