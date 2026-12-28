@@ -7,6 +7,7 @@ const USAGE: &str = "Usage: jira <group> <command> [options]
   attachment  list, get, upload
   issue  get, search
   transition  list, run
+  link  types, remote
   project  list, types, fields
   user  search, me
   site  list

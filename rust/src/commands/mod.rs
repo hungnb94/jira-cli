@@ -2,6 +2,7 @@ pub mod attachments;
 pub mod auth;
 pub mod input;
 pub mod issue;
+pub mod link;
 pub mod project;
 pub mod shared;
 pub mod site;
@@ -146,6 +147,22 @@ pub const COMMANDS: &[Command] = &[
         max_operands: 2,
         syntax_exit: SYNTAX_EXIT,
         run: transition::run,
+    },
+    Command {
+        path: &["link", "types"],
+        options: &[flag("json")],
+        usage: "jira link types [--json]",
+        max_operands: 0,
+        syntax_exit: SYNTAX_EXIT,
+        run: link::types,
+    },
+    Command {
+        path: &["link", "remote"],
+        options: &[value("global-id"), flag("adf"), flag("json")],
+        usage: "jira link remote <KEY> [--global-id <id>] [--adf] [--json]",
+        max_operands: 1,
+        syntax_exit: SYNTAX_EXIT,
+        run: link::remote,
     },
     Command {
         path: &["project", "list"],
