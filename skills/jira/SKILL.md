@@ -37,6 +37,7 @@ print, or pass the token.
 
 - Exit code 0: done, including an empty result. 1: Jira, the network, the login or the input failed. 2: the
   command line is wrong; read the `usage:` line. `jira <group> --help` prints the syntax of a group.
+  Exception: a wrong command line of `auth`, `attachment` or `update` exits 1.
 - Errors end with Jira's own message, for example `HTTP 401: Unauthorized; scope does not match`. Quote it to the
   user instead of guessing.
 - `the change may have been applied; check first`: see [writing.md](writing.md). Do not run the command again.
