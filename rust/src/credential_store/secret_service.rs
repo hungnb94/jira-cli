@@ -1,11 +1,10 @@
 use std::io;
 
 use super::account::assert_safe;
-use super::{CredentialStore, StoreError, exit_code};
+use super::{CredentialStore, SERVICE, StoreError, exit_code};
 use crate::ctx::{Invocation, RunResult, Runner};
 
 const SECRET_TOOL: &str = "secret-tool";
-const SERVICE: &str = "jira-api-token";
 const LABEL: &str = "Jira API token";
 const UNLOCK_PROMPT_TIMEOUT_MS: u64 = 120_000;
 
@@ -25,7 +24,7 @@ fn no_keyring(stderr: &str) -> bool {
     NO_KEYRING.iter().any(|pattern| stderr.contains(pattern))
 }
 
-/// `src/credential-store/secret-service.ts`: the Linux keyring through `secret-tool`.
+/// The Linux keyring through `secret-tool`.
 pub struct SecretServiceStore<'a> {
     runner: &'a dyn Runner,
 }

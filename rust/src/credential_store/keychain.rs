@@ -1,13 +1,12 @@
 use super::account::assert_safe;
-use super::{CredentialStore, StoreError, exit_code, run_tool};
+use super::{CredentialStore, SERVICE, StoreError, exit_code, run_tool};
 use crate::ctx::{Invocation, RunResult, Runner};
 
 const SECURITY: &str = "/usr/bin/security";
-const SERVICE: &str = "jira-api-token";
 const ITEM_NOT_FOUND: i32 = 44;
 const USER_PROMPT_TIMEOUT_MS: u64 = 120_000;
 
-/// `src/credential-store/keychain.ts`: the same `security` calls, so either build reads the other's item.
+/// The macOS Keychain through `security`.
 pub struct KeychainStore<'a> {
     runner: &'a dyn Runner,
 }
