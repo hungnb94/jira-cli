@@ -69,3 +69,71 @@ fn an_unknown_action_is_a_syntax_error() {
     assert_eq!(result.code, 2);
     assert!(result.sent.is_empty());
 }
+
+const FIELDS: &str = r#"{"startAt":0,"maxResults":50,"total":2,"fields":[
+    {"fieldId":"summary","name":"Summary","required":true,"schema":{"type":"string"}},
+    {"fieldId":"priority","name":"Priority","required":false,"schema":{"type":"priority"},
+     "allowedValues":[{"id":"1","name":"High"},{"id":"2","value":"Low"}]}]}"#;
+
+#[test]
+fn project_types_lists_the_issue_types() {
+    let page = r#"{"total":2,"issueTypes":[{"id":"1","name":"Bug","subtask":false},{"id":"5","name":"Sub","subtask":true}]}"#;
+    let result = run(&["project", "types", "PROJ"], &[(200, page)]);
+    assert_eq!(result.out, "1\tBug\n5\tSub\tsubtask\n");
+    assert_eq!(
+        result.requests(),
+        [format!(
+            "GET {API}/rest/api/3/issue/createmeta/PROJ/issuetypes?startAt=0&maxResults=50"
+        )]
+    );
+}
+
+#[test]
+fn project_types_reads_the_generic_page_shape() {
+    let result = run(
+        &["project", "types", "PROJ"],
+        &[(200, r#"{"total":1,"values":[{"id":"1","name":"Bug"}]}"#)],
+    );
+    assert_eq!(result.out, "1\tBug\n");
+    let result = run(
+        &["project", "types", "PROJ"],
+        &[(200, r#"{"total":0,"issueTypes":[]}"#)],
+    );
+    assert_eq!(result.out, "PROJ has no issue types.\n");
+}
+
+#[test]
+fn project_fields_shows_only_the_required_ones_by_default() {
+    let result = run(&["project", "fields", "PROJ", "1"], &[(200, FIELDS)]);
+    assert_eq!(result.out, "summary\tSummary\trequired\tstring\n");
+    assert_eq!(
+        result.requests(),
+        [format!(
+            "GET {API}/rest/api/3/issue/createmeta/PROJ/issuetypes/1?startAt=0&maxResults=50"
+        )]
+    );
+}
+
+#[test]
+fn project_fields_all_adds_the_optional_ones_with_their_values() {
+    let result = run(
+        &["project", "fields", "PROJ", "1", "--all"],
+        &[(200, FIELDS)],
+    );
+    assert_eq!(
+        result.out,
+        "summary\tSummary\trequired\tstring\npriority\tPriority\toptional\tpriority\t1:High, 2:Low\n"
+    );
+}
+
+#[test]
+fn project_fields_json_holds_the_filtered_list() {
+    let result = run(
+        &["project", "fields", "PROJ", "1", "--json"],
+        &[(200, FIELDS)],
+    );
+    assert_eq!(result.json()["fields"].as_array().unwrap().len(), 1);
+    let none = r#"{"total":1,"fields":[{"fieldId":"a","required":false}]}"#;
+    let result = run(&["project", "fields", "PROJ", "1"], &[(200, none)]);
+    assert_eq!(result.out, "No fields match.\n");
+}

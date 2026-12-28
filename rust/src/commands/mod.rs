@@ -98,6 +98,22 @@ pub const COMMANDS: &[Command] = &[
         run: project::list,
     },
     Command {
+        path: &["project", "types"],
+        options: &[value("start-at"), value("limit"), flag("json")],
+        usage: "jira project types <PROJECT> [--start-at <n>] [--limit <n>] [--json]",
+        max_operands: 1,
+        syntax_exit: SYNTAX_EXIT,
+        run: project::types,
+    },
+    Command {
+        path: &["project", "fields"],
+        options: &[flag("all"), value("start-at"), value("limit"), flag("json")],
+        usage: "jira project fields <PROJECT> <TYPE_ID> [--all] [--start-at <n>] [--limit <n>] [--json]",
+        max_operands: 2,
+        syntax_exit: SYNTAX_EXIT,
+        run: project::fields,
+    },
+    Command {
         path: &["user", "search"],
         options: &[value("limit"), value("start-at"), flag("json")],
         usage: "jira user search <text> [--limit <n>] [--start-at <n>] [--json]",
