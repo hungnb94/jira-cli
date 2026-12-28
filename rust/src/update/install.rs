@@ -24,7 +24,7 @@ fn sibling(exe: &Path, name: String) -> PathBuf {
 
 fn stem(exe: &Path) -> String {
     exe.file_stem().map_or_else(
-        || "jat".to_string(),
+        || "jira".to_string(),
         |stem| stem.to_string_lossy().into_owned(),
     )
 }
@@ -44,7 +44,7 @@ fn dir_of(exe: &Path) -> &Path {
 fn write_temp(exe: &Path, tmp: &Path, bytes: &[u8]) -> Result<(), String> {
     let failed = |error: std::io::Error| {
         format!(
-            "Cannot write to {}: {error}. Reinstall jat into a writable directory or fix its permissions; jat does not use sudo.",
+            "Cannot write to {}: {error}. Reinstall jira into a writable directory or fix its permissions; jira does not use sudo.",
             dir_of(exe).display()
         )
     };

@@ -1,8 +1,8 @@
 use std::io;
 
-use jat::args::{self, ParsedArgs};
-use jat::commands::{self, Command};
-use jat::ctx::{Ctx, Http, Invocation, Platform, RawResponse, Request, RunResult, Runner};
+use jira::args::{self, ParsedArgs};
+use jira::commands::{self, Command};
+use jira::ctx::{Ctx, Http, Invocation, Platform, RawResponse, Request, RunResult, Runner};
 
 struct NoRunner;
 

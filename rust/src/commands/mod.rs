@@ -66,7 +66,7 @@ pub fn dispatch(commands: &[Command], args: &ParsedArgs, ctx: &mut Ctx) -> i32 {
         Some(command) => {
             let _ = writeln!(
                 ctx.err,
-                "jat: '{}' is not available in the Rust build yet",
+                "jira: '{}' is not available in the Rust build yet",
                 command.path.join(" ")
             );
             1

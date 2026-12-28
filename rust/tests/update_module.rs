@@ -2,11 +2,11 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::io::{Cursor, Write};
 
-use jat::ctx::{Http, RawResponse, Request};
-use jat::update::archive::{extract_single, verify_sha256};
-use jat::update::release::{asset_url, check_github_url, download, download_sums, latest_version};
-use jat::update::target::{TARGETS, asset_name, binary_name};
-use jat::update::version::Version;
+use jira::ctx::{Http, RawResponse, Request};
+use jira::update::archive::{extract_single, verify_sha256};
+use jira::update::release::{asset_url, check_github_url, download, download_sums, latest_version};
+use jira::update::target::{TARGETS, asset_name, binary_name};
+use jira::update::version::Version;
 
 type Reply = (u16, Vec<(String, String)>, Vec<u8>);
 
@@ -74,14 +74,14 @@ fn versions_parse_and_compare_numerically() {
 fn asset_names_match_the_release_script() {
     assert_eq!(
         asset_name("aarch64-apple-darwin"),
-        "jat-aarch64-apple-darwin.tar.gz"
+        "jira-aarch64-apple-darwin.tar.gz"
     );
     assert_eq!(
         asset_name("x86_64-pc-windows-msvc"),
-        "jat-x86_64-pc-windows-msvc.zip"
+        "jira-x86_64-pc-windows-msvc.zip"
     );
-    assert_eq!(binary_name("x86_64-pc-windows-msvc"), "jat.exe");
-    assert_eq!(binary_name("x86_64-unknown-linux-musl"), "jat");
+    assert_eq!(binary_name("x86_64-pc-windows-msvc"), "jira.exe");
+    assert_eq!(binary_name("x86_64-unknown-linux-musl"), "jira");
     assert_eq!(TARGETS.len(), 5);
 }
 
@@ -111,17 +111,17 @@ fn only_https_github_hosts_pass() {
 
 #[test]
 fn sha256_must_match_the_named_line() {
-    let sums = "b5bb9d8014a0f9b1d61e21e796d78dccdf1352f23cd32812f4850b878ae4944c  jat-a.tar.gz\n\
+    let sums = "b5bb9d8014a0f9b1d61e21e796d78dccdf1352f23cd32812f4850b878ae4944c  jira-a.tar.gz\n\
                 aaaa  other.zip\n";
-    assert_eq!(verify_sha256(b"foo\n", sums, "jat-a.tar.gz"), Ok(()));
-    let error = verify_sha256(b"bar\n", sums, "jat-a.tar.gz").unwrap_err();
+    assert_eq!(verify_sha256(b"foo\n", sums, "jira-a.tar.gz"), Ok(()));
+    let error = verify_sha256(b"bar\n", sums, "jira-a.tar.gz").unwrap_err();
     assert!(
-        error.starts_with("checksum mismatch for jat-a.tar.gz"),
+        error.starts_with("checksum mismatch for jira-a.tar.gz"),
         "{error}"
     );
     assert_eq!(
-        verify_sha256(b"foo\n", sums, "jat-b.tar.gz"),
-        Err("SHA256SUMS has no line for jat-b.tar.gz".to_string())
+        verify_sha256(b"foo\n", sums, "jira-b.tar.gz"),
+        Err("SHA256SUMS has no line for jira-b.tar.gz".to_string())
     );
 }
 
@@ -153,30 +153,30 @@ fn zip_of(entries: &[(&str, &[u8])]) -> Vec<u8> {
 
 #[test]
 fn extracts_only_the_named_binary_from_tar_gz() {
-    let archive = tar_gz(&[("README", b"hi"), ("jat", b"binary")]);
+    let archive = tar_gz(&[("README", b"hi"), ("jira", b"binary")]);
     assert_eq!(
-        extract_single(&archive, "jat-x.tar.gz", "jat").unwrap(),
+        extract_single(&archive, "jira-x.tar.gz", "jira").unwrap(),
         b"binary"
     );
     assert_eq!(
-        extract_single(&tar_gz(&[("dir/jat", b"nested")]), "jat-x.tar.gz", "jat"),
-        Err("Archive has no jat".to_string())
+        extract_single(&tar_gz(&[("dir/jira", b"nested")]), "jira-x.tar.gz", "jira"),
+        Err("Archive has no jira".to_string())
     );
-    assert!(extract_single(b"not gzip", "jat-x.tar.gz", "jat").is_err());
+    assert!(extract_single(b"not gzip", "jira-x.tar.gz", "jira").is_err());
 }
 
 #[test]
 fn extracts_only_the_named_binary_from_zip() {
-    let archive = zip_of(&[("notes.txt", b"hi"), ("jat.exe", b"binary")]);
+    let archive = zip_of(&[("notes.txt", b"hi"), ("jira.exe", b"binary")]);
     assert_eq!(
-        extract_single(&archive, "jat-x.zip", "jat.exe").unwrap(),
+        extract_single(&archive, "jira-x.zip", "jira.exe").unwrap(),
         b"binary"
     );
     assert_eq!(
-        extract_single(&zip_of(&[("other.exe", b"x")]), "jat-x.zip", "jat.exe"),
-        Err("Archive has no jat.exe".to_string())
+        extract_single(&zip_of(&[("other.exe", b"x")]), "jira-x.zip", "jira.exe"),
+        Err("Archive has no jira.exe".to_string())
     );
-    assert!(extract_single(b"not zip", "jat-x.zip", "jat.exe").is_err());
+    assert!(extract_single(b"not zip", "jira-x.zip", "jira.exe").is_err());
 }
 
 #[test]
@@ -211,7 +211,7 @@ fn latest_version_rejects_a_redirect_to_another_host() {
 
 #[test]
 fn download_follows_github_redirects_and_caps_http_errors() {
-    let url = asset_url("0.7.1", "jat-a.tar.gz");
+    let url = asset_url("0.7.1", "jira-a.tar.gz");
     let http = FakeHttp::default()
         .reply(
             &url,

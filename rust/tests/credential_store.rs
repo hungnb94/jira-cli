@@ -4,18 +4,18 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use jat::config::Config;
-use jat::credential_store::account::assert_safe;
-use jat::credential_store::dpapi::DpapiStore;
-use jat::credential_store::file::FileStore;
-use jat::credential_store::json_file::AccountFile;
-use jat::credential_store::keychain::KeychainStore;
-use jat::credential_store::secret_service::SecretServiceStore;
-use jat::credential_store::{
+use jira::config::Config;
+use jira::credential_store::account::assert_safe;
+use jira::credential_store::dpapi::DpapiStore;
+use jira::credential_store::file::FileStore;
+use jira::credential_store::json_file::AccountFile;
+use jira::credential_store::keychain::KeychainStore;
+use jira::credential_store::secret_service::SecretServiceStore;
+use jira::credential_store::{
     CredentialStore, LEGACY_STORE, SkippedStore, StoreDeps, StoreError, by_id, candidates,
     configured_store, store_with_fallback,
 };
-use jat::ctx::{Invocation, Platform, RunResult, Runner};
+use jira::ctx::{Invocation, Platform, RunResult, Runner};
 
 const ACCOUNT: &str = "me@example.com";
 
@@ -179,7 +179,7 @@ fn tokens_for_several_accounts_live_side_by_side() {
     assert_eq!(
         store.read(ACCOUNT),
         Err(StoreError::Failed(format!(
-            "No token in {}. Run: jat auth login",
+            "No token in {}. Run: jira auth login",
             path.display()
         )))
     );
@@ -218,7 +218,7 @@ fn a_corrupt_file_is_reported_on_read_but_does_not_block_logout_or_a_new_login()
     let prefix = format!("Could not read {} (", path.display());
     assert!(message.starts_with(&prefix), "{message}");
     assert!(
-        message.ends_with("). Run: jat auth logout, then jat auth login"),
+        message.ends_with("). Run: jira auth logout, then jira auth login"),
         "{message}"
     );
     assert_eq!(store.delete(ACCOUNT), Ok(true));
@@ -360,7 +360,7 @@ fn keychain_reads_with_a_user_prompt_timeout() {
     assert_eq!(store.read(ACCOUNT), Ok("secret-token".to_string()));
     assert_eq!(
         store.read(ACCOUNT),
-        Err(failed("No token in Keychain. Run: jat auth login"))
+        Err(failed("No token in Keychain. Run: jira auth login"))
     );
     assert_eq!(
         store.read(ACCOUNT),
@@ -541,7 +541,7 @@ fn dpapi_treats_a_non_hex_blob_as_missing_without_running_powershell() {
     assert_eq!(
         store.read(ACCOUNT),
         Err(failed(&format!(
-            "No token in {}. Run: jat auth login",
+            "No token in {}. Run: jira auth login",
             path.display()
         )))
     );
@@ -565,7 +565,7 @@ fn dpapi_reports_powershell_failures_like_node() {
     assert_eq!(
         store.read(ACCOUNT),
         Err(failed(
-            "Could not decrypt the token (PowerShell exit 1); it only works for the Windows user who ran jat auth login. Run: jat auth login"
+            "Could not decrypt the token (PowerShell exit 1); it only works for the Windows user who ran jira auth login. Run: jira auth login"
         ))
     );
 }
@@ -631,7 +631,7 @@ fn secret_service_reads_has_and_clears_like_node() {
     let store = SecretServiceStore::new(&runner);
     assert_eq!(store.read(ACCOUNT), Ok("secret-token".to_string()));
     let missing = failed(
-        "No token in the Secret Service keyring, or the keyring is locked or not running. Run: jat auth login",
+        "No token in the Secret Service keyring, or the keyring is locked or not running. Run: jira auth login",
     );
     assert_eq!(store.read(ACCOUNT), Err(missing));
     assert_eq!(store.has(ACCOUNT), Ok(false));

@@ -6,7 +6,7 @@ name: Release
 # its own state, so running it by hand retries a release that failed part-way.
 # It never bumps the version.
 #
-# The assets job (release-assets.yml) then builds jat for each target from the
+# The assets job (release-assets.yml) then builds jira for each target from the
 # release commit when the Release misses any binary asset, uploads the archives,
 # SHA256SUMS and build provenance attestations to that tag only, and fails the run
 # when an asset is still missing. release-assets-repair.yml repairs the latest

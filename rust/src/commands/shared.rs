@@ -54,6 +54,6 @@ pub fn session<'a>(ctx: &Ctx<'a>) -> Result<Option<Session<'a>>, String> {
 }
 
 pub fn fail(ctx: &mut Ctx, message: &str) -> i32 {
-    let _ = writeln!(ctx.err, "jat: {message}");
+    let _ = writeln!(ctx.err, "jira: {message}");
     1
 }

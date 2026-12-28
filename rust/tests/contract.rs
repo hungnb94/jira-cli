@@ -3,14 +3,14 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 const USAGE: &str = "Usage:
-  jat auth login --site <name>.atlassian.net --email <email> [--allow-silent-read]
-  jat auth status
-  jat auth logout
-  jat list <KEY> [--json]
-  jat get <KEY> [--out <dir>] [--filter <text>] [--max-size <MB>] [--json]
-  jat upload <KEY> <file>... [--json]
-  jat update [--check] [<version>] [--force]
-  jat --version
+  jira auth login --site <name>.atlassian.net --email <email> [--allow-silent-read]
+  jira auth status
+  jira auth logout
+  jira list <KEY> [--json]
+  jira get <KEY> [--out <dir>] [--filter <text>] [--max-size <MB>] [--json]
+  jira upload <KEY> <file>... [--json]
+  jira update [--check] [<version>] [--force]
+  jira --version
 
 The API token is read from a hidden prompt (or the first line of stdin) and stored only in the OS credential
 store: macOS Keychain, a DPAPI-encrypted file on Windows, or the Secret Service keyring on Linux (with a 0600
@@ -20,7 +20,7 @@ Add the agent skill (Claude Code, Cursor, Codex …): npx skills add hungnb94/ji
 ";
 
 const NOT_LOGGED_IN: &str =
-    "jat: Not logged in. Run: jat auth login --site <name>.atlassian.net --email <email>\n";
+    "jira: Not logged in. Run: jira auth login --site <name>.atlassian.net --email <email>\n";
 const LOGIN_EMAIL: &str = "me@example.com";
 
 struct Outcome {
@@ -33,8 +33,8 @@ fn temp_home(name: &str) -> PathBuf {
     std::env::temp_dir().join(format!("jat-contract-{}-{name}", std::process::id()))
 }
 
-fn jat(args: &[&str], config_home: &Path) -> Outcome {
-    let output = Command::new(env!("CARGO_BIN_EXE_jat"))
+fn jira(args: &[&str], config_home: &Path) -> Outcome {
+    let output = Command::new(env!("CARGO_BIN_EXE_jira"))
         .args(args)
         .env("XDG_CONFIG_HOME", config_home)
         .env("JAT_CONFIG", config_home.join("jat").join("config.json"))
@@ -48,7 +48,7 @@ fn jat(args: &[&str], config_home: &Path) -> Outcome {
 }
 
 fn run(args: &[&str]) -> Outcome {
-    jat(args, &temp_home("missing-config"))
+    jira(args, &temp_home("missing-config"))
 }
 
 fn assert_outcome(result: &Outcome, code: i32, out: &str, err: &str) {
@@ -109,7 +109,7 @@ fn help_flags_and_no_arguments_print_the_usage() {
 
 #[test]
 fn help_lists_the_version_flag() {
-    assert!(run(&["--help"]).out.contains("jat --version"));
+    assert!(run(&["--help"]).out.contains("jira --version"));
 }
 
 #[test]
@@ -123,11 +123,11 @@ fn unknown_commands_print_the_usage_to_stderr_and_exit_2() {
 fn an_unknown_option_exits_1() {
     let result = run(&["list", "PROJ-1", "--nope"]);
     assert_eq!(result.code, Some(1));
-    assert!(result.err.starts_with("jat: Unknown option '--nope'"));
+    assert!(result.err.starts_with("jira: Unknown option '--nope'"));
 }
 
 #[test]
-fn check_and_force_are_unknown_outside_jat_update() {
+fn check_and_force_are_unknown_outside_jira_update() {
     for option in ["--check", "--force"] {
         let result = run(&["list", "PROJ-1", option]);
         assert_eq!(result.code, Some(1));
@@ -135,7 +135,7 @@ fn check_and_force_are_unknown_outside_jat_update() {
         assert!(
             result
                 .err
-                .starts_with(&format!("jat: Unknown option '{option}'")),
+                .starts_with(&format!("jira: Unknown option '{option}'")),
             "{option}"
         );
     }
@@ -144,11 +144,11 @@ fn check_and_force_are_unknown_outside_jat_update() {
 #[test]
 fn invalid_input_exits_1_with_a_message() {
     let cases: [(&[&str], &str); 8] = [
-        (&["list", "bad"], "jat: Invalid Jira key: BAD\n"),
-        (&["get", "bad"], "jat: Invalid Jira key: BAD\n"),
+        (&["list", "bad"], "jira: Invalid Jira key: BAD\n"),
+        (&["get", "bad"], "jira: Invalid Jira key: BAD\n"),
         (
             &["get", "PROJ-1", "--max-size", "0"],
-            "jat: --max-size must be a positive number of MB\n",
+            "jira: --max-size must be a positive number of MB\n",
         ),
         (
             &[
@@ -159,20 +159,20 @@ fn invalid_input_exits_1_with_a_message() {
                 "--email",
                 "me@example.com",
             ],
-            "jat: --site must look like <name>.atlassian.net\n",
+            "jira: --site must look like <name>.atlassian.net\n",
         ),
         (
             &["auth", "login", "--site", "acme.atlassian.net"],
-            "jat: --email is required\n",
+            "jira: --email is required\n",
         ),
-        (&["upload", "PROJ-1"], "jat: No files to upload\n"),
+        (&["upload", "PROJ-1"], "jira: No files to upload\n"),
         (
             &["upload", "nope", "a.log"],
-            "jat: Invalid Jira key: NOPE\n",
+            "jira: Invalid Jira key: NOPE\n",
         ),
         (
             &["upload", "PROJ-1", "missing-upload.log"],
-            "jat: File not found: missing-upload.log\n",
+            "jira: File not found: missing-upload.log\n",
         ),
     ];
     for (args, err) in cases {
@@ -210,10 +210,10 @@ fn auth_status_and_logout_with_an_unknown_store_exit_1() {
     for sub in ["status", "logout"] {
         let home = logged_in(&format!("unknown-store-{sub}"), "nope", false);
         assert_outcome(
-            &jat(&["auth", sub], &home),
+            &jira(&["auth", sub], &home),
             1,
             "",
-            "jat: Unknown credential store: nope\n",
+            "jira: Unknown credential store: nope\n",
         );
     }
 }
@@ -222,7 +222,7 @@ fn auth_status_and_logout_with_an_unknown_store_exit_1() {
 fn auth_status_reports_a_token_in_the_file_store() {
     let home = logged_in("file-status-yes", "file", true);
     assert_outcome(
-        &jat(&["auth", "status"], &home),
+        &jira(&["auth", "status"], &home),
         0,
         &file_status(&home, "yes"),
         "",
@@ -233,7 +233,7 @@ fn auth_status_reports_a_token_in_the_file_store() {
 fn auth_status_without_a_token_in_the_file_store_exits_1() {
     let home = logged_in("file-status-no", "file", false);
     assert_outcome(
-        &jat(&["auth", "status"], &home),
+        &jira(&["auth", "status"], &home),
         1,
         &file_status(&home, "no"),
         "",
@@ -247,14 +247,14 @@ fn auth_logout_removes_the_token_from_the_file_store() {
         "Token removed from plaintext file {}.\n",
         token_file(&home).display()
     );
-    assert_outcome(&jat(&["auth", "logout"], &home), 0, &out, "");
+    assert_outcome(&jira(&["auth", "logout"], &home), 0, &out, "");
 }
 
 #[test]
 fn auth_logout_without_a_token_in_the_file_store() {
     let home = logged_in("file-logout-no", "file", false);
     assert_outcome(
-        &jat(&["auth", "logout"], &home),
+        &jira(&["auth", "logout"], &home),
         0,
         "No token was stored.\n",
         "",

@@ -8,7 +8,7 @@ fn run(args: &[&str]) -> Outcome {
     let args: Vec<String> = args.iter().map(|arg| arg.to_string()).collect();
     let mut out = Vec::new();
     let mut err = Vec::new();
-    let code = jat::run(&args, &mut out, &mut err);
+    let code = jira::run(&args, &mut out, &mut err);
     Outcome {
         code,
         out: String::from_utf8(out).unwrap(),
@@ -17,7 +17,7 @@ fn run(args: &[&str]) -> Outcome {
 }
 
 fn usage() -> String {
-    format!("{}\n", jat::usage::USAGE)
+    format!("{}\n", jira::usage::USAGE)
 }
 
 fn assert_outcome(args: &[&str], code: i32, out: &str, err: &str) {
@@ -63,7 +63,7 @@ fn an_unknown_option_exits_1() {
     assert_eq!(result.code, 1);
     assert_eq!(result.out, "");
     assert!(
-        result.err.starts_with("jat: Unknown option '--nope'"),
+        result.err.starts_with("jira: Unknown option '--nope'"),
         "{}",
         result.err
     );
@@ -78,7 +78,7 @@ fn update_only_options_are_unknown_for_other_commands() {
         assert!(
             result
                 .err
-                .starts_with(&format!("jat: Unknown option '{option}'")),
+                .starts_with(&format!("jira: Unknown option '{option}'")),
             "{}",
             result.err
         );
@@ -90,55 +90,55 @@ fn parse_errors_match_the_node_messages() {
     let cases: &[(&[&str], &str)] = &[
         (
             &["list", "PROJ-1", "--nope"],
-            "jat: Unknown option '--nope'. To specify a positional argument starting with a '-', place it at the end of the command after '--', as in '-- \"--nope\"\n",
+            "jira: Unknown option '--nope'. To specify a positional argument starting with a '-', place it at the end of the command after '--', as in '-- \"--nope\"\n",
         ),
         (
             &["-x"],
-            "jat: Unknown option '-x'. To specify a positional argument starting with a '-', place it at the end of the command after '--', as in '-- \"-x\"\n",
+            "jira: Unknown option '-x'. To specify a positional argument starting with a '-', place it at the end of the command after '--', as in '-- \"-x\"\n",
         ),
         (
             &["-hx"],
-            "jat: Unknown option '-x'. To specify a positional argument starting with a '-', place it at the end of the command after '--', as in '-- \"-x\"\n",
+            "jira: Unknown option '-x'. To specify a positional argument starting with a '-', place it at the end of the command after '--', as in '-- \"-x\"\n",
         ),
         (
             &["--nope=1"],
-            "jat: Unknown option '--nope'. To specify a positional argument starting with a '-', place it at the end of the command after '--', as in '-- \"--nope\"\n",
+            "jira: Unknown option '--nope'. To specify a positional argument starting with a '-', place it at the end of the command after '--', as in '-- \"--nope\"\n",
         ),
         (
             &["list", "--json=yes"],
-            "jat: Option '--json' does not take an argument\n",
+            "jira: Option '--json' does not take an argument\n",
         ),
         (
             &["--version=1"],
-            "jat: Option '-V, --version' does not take an argument\n",
+            "jira: Option '-V, --version' does not take an argument\n",
         ),
         (
             &["get", "PROJ-1", "--out"],
-            "jat: Option '--out <value>' argument missing\n",
+            "jira: Option '--out <value>' argument missing\n",
         ),
         (
             &["get", "PROJ-1", "--out", "--json"],
-            "jat: Option '--out' argument is ambiguous.\nDid you forget to specify the option argument for '--out'?\nTo specify an option argument starting with a dash use '--out=-XYZ'.\n",
+            "jira: Option '--out' argument is ambiguous.\nDid you forget to specify the option argument for '--out'?\nTo specify an option argument starting with a dash use '--out=-XYZ'.\n",
         ),
         (
             &["--=x"],
-            "jat: Unknown option '--=x'. To specify a positional argument starting with a '-', place it at the end of the command after '--', as in '-- \"--=x\"\n",
+            "jira: Unknown option '--=x'. To specify a positional argument starting with a '-', place it at the end of the command after '--', as in '-- \"--=x\"\n",
         ),
         (
             &["--=a=b"],
-            "jat: Unknown option '--'. To specify a positional argument starting with a '-', place it at the end of the command after '--', as in '-- \"--\"\n",
+            "jira: Unknown option '--'. To specify a positional argument starting with a '-', place it at the end of the command after '--', as in '-- \"--\"\n",
         ),
         (
             &["--=="],
-            "jat: Unknown option '--'. To specify a positional argument starting with a '-', place it at the end of the command after '--', as in '-- \"--\"\n",
+            "jira: Unknown option '--'. To specify a positional argument starting with a '-', place it at the end of the command after '--', as in '-- \"--\"\n",
         ),
         (
             &["--a\"b\t"],
-            "jat: Unknown option '--a\"b\t'. To specify a positional argument starting with a '-', place it at the end of the command after '--', as in '-- \"--a\\\"b\\t\"\n",
+            "jira: Unknown option '--a\"b\t'. To specify a positional argument starting with a '-', place it at the end of the command after '--', as in '-- \"--a\\\"b\\t\"\n",
         ),
         (
             &["--version", "--nope"],
-            "jat: Unknown option '--nope'. To specify a positional argument starting with a '-', place it at the end of the command after '--', as in '-- \"--nope\"\n",
+            "jira: Unknown option '--nope'. To specify a positional argument starting with a '-', place it at the end of the command after '--', as in '-- \"--nope\"\n",
         ),
     ];
     for &(args, err) in cases {
@@ -148,7 +148,7 @@ fn parse_errors_match_the_node_messages() {
 
 #[test]
 fn values_and_positionals_follow_node_parse_args() {
-    let bad_max_size = "jat: --max-size must be a positive number of MB\n";
+    let bad_max_size = "jira: --max-size must be a positive number of MB\n";
     for args in [
         &["get", "PROJ-1", "--out=-dir", "--max-size=0"][..],
         &["get", "PROJ-1", "--out=", "--max-size=0"],
@@ -160,9 +160,9 @@ fn values_and_positionals_follow_node_parse_args() {
         &["get", "--", "--version"],
         1,
         "",
-        "jat: Invalid Jira key: --VERSION\n",
+        "jira: Invalid Jira key: --VERSION\n",
     );
-    assert_outcome(&["get", "-"], 1, "", "jat: Invalid Jira key: -\n");
+    assert_outcome(&["get", "-"], 1, "", "jira: Invalid Jira key: -\n");
     let version = format!("{}\n", env!("CARGO_PKG_VERSION"));
     assert_outcome(&["-hV"], 0, &version, "");
 }

@@ -58,7 +58,7 @@ impl CredentialStore for KeychainStore<'_> {
         match result.code {
             Some(0) => Ok(result.stdout.trim().to_string()),
             Some(ITEM_NOT_FOUND) => Err(StoreError::Failed(
-                "No token in Keychain. Run: jat auth login".to_string(),
+                "No token in Keychain. Run: jira auth login".to_string(),
             )),
             _ => Err(StoreError::Failed(
                 "Could not read the token from Keychain (denied or timed out)".to_string(),

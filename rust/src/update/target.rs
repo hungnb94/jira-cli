@@ -28,9 +28,13 @@ fn is_windows(target: &str) -> bool {
 
 pub fn asset_name(target: &str) -> String {
     let extension = if is_windows(target) { "zip" } else { "tar.gz" };
-    format!("jat-{target}.{extension}")
+    format!("jira-{target}.{extension}")
 }
 
 pub fn binary_name(target: &str) -> &'static str {
-    if is_windows(target) { "jat.exe" } else { "jat" }
+    if is_windows(target) {
+        "jira.exe"
+    } else {
+        "jira"
+    }
 }

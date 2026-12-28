@@ -12,7 +12,7 @@ use crate::upload::{explain_upload_error, open_upload_files};
 
 const DEFAULT_MAX_MB: f64 = 200.0;
 const NOT_LOGGED_IN: &str =
-    "Not logged in. Run: jat auth login --site <name>.atlassian.net --email <email>";
+    "Not logged in. Run: jira auth login --site <name>.atlassian.net --email <email>";
 
 fn issue_key(args: &ParsedArgs) -> Result<String, String> {
     let key = args

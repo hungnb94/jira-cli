@@ -2,8 +2,8 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use jat::jira_client::{HttpError, RequestError};
-use jat::upload::{MAX_FILES_PER_REQUEST, explain_upload_error, open_upload_files};
+use jira::jira_client::{HttpError, RequestError};
+use jira::upload::{MAX_FILES_PER_REQUEST, explain_upload_error, open_upload_files};
 
 struct TempDir(PathBuf);
 
@@ -163,7 +163,7 @@ fn explains_a_401_caused_by_a_token_without_the_write_scope() {
             "PROJ-1"
         ),
         format!(
-            "Upload failed: the API token lacks the write:jira-work scope needed to attach files to PROJ-1. Create a token with it and run jat auth login. (POST {URL} -> HTTP 401: Unauthorized; SCOPE does not match)"
+            "Upload failed: the API token lacks the write:jira-work scope needed to attach files to PROJ-1. Create a token with it and run jira auth login. (POST {URL} -> HTTP 401: Unauthorized; SCOPE does not match)"
         )
     );
 }
@@ -173,7 +173,7 @@ fn explains_a_401_without_a_scope_hint_as_a_rejected_token() {
     assert_eq!(
         explain_upload_error(http_error(401, None), "PROJ-1"),
         format!(
-            "Upload failed: the API token was rejected (expired, revoked, or missing write:jira-work). Create a new token and run jat auth login. (POST {URL} -> HTTP 401)"
+            "Upload failed: the API token was rejected (expired, revoked, or missing write:jira-work). Create a new token and run jira auth login. (POST {URL} -> HTTP 401)"
         )
     );
 }

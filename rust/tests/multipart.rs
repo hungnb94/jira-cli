@@ -3,8 +3,8 @@ use std::io::{self, Read};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use jat::multipart::{boundary, form};
-use jat::upload::UploadFile;
+use jira::multipart::{boundary, form};
+use jira::upload::UploadFile;
 
 struct TempDir(PathBuf);
 

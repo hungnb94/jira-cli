@@ -1,12 +1,12 @@
 pub const USAGE: &str = r"Usage:
-  jat auth login --site <name>.atlassian.net --email <email> [--allow-silent-read]
-  jat auth status
-  jat auth logout
-  jat list <KEY> [--json]
-  jat get <KEY> [--out <dir>] [--filter <text>] [--max-size <MB>] [--json]
-  jat upload <KEY> <file>... [--json]
-  jat update [--check] [<version>] [--force]
-  jat --version
+  jira auth login --site <name>.atlassian.net --email <email> [--allow-silent-read]
+  jira auth status
+  jira auth logout
+  jira list <KEY> [--json]
+  jira get <KEY> [--out <dir>] [--filter <text>] [--max-size <MB>] [--json]
+  jira upload <KEY> <file>... [--json]
+  jira update [--check] [<version>] [--force]
+  jira --version
 
 The API token is read from a hidden prompt (or the first line of stdin) and stored only in the OS credential
 store: macOS Keychain, a DPAPI-encrypted file on Windows, or the Secret Service keyring on Linux (with a 0600

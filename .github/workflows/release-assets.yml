@@ -78,7 +78,7 @@ jobs:
     env:
       TARGET: ${{ matrix.target }}
       VERSION: ${{ inputs.tag }}
-      BIN: rust/target/${{ matrix.target }}/release/jat${{ contains(matrix.target, 'windows') && '.exe' || '' }}
+      BIN: rust/target/${{ matrix.target }}/release/jira${{ contains(matrix.target, 'windows') && '.exe' || '' }}
     steps:
       - name: Check out the release commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -115,7 +115,7 @@ jobs:
 
       - name: Build the release binary
         working-directory: rust
-        run: cargo build --release --locked -p jat --target "${TARGET}"
+        run: cargo build --release --locked -p jira --target "${TARGET}"
 
       - name: Check the binary version
         run: |
@@ -127,7 +127,7 @@ jobs:
           fi
           actual="$("${BIN}" --version | tr -d '\r')"
           if [ "${actual}" != "${VERSION}" ]; then
-            echo "jat --version printed '${actual}', expected '${VERSION}'"
+            echo "jira --version printed '${actual}', expected '${VERSION}'"
             exit 1
           fi
 
@@ -137,7 +137,7 @@ jobs:
       - name: Upload the archive
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: jat-${{ matrix.target }}
+          name: jira-${{ matrix.target }}
           path: dist/*
           if-no-files-found: error
 
@@ -174,7 +174,7 @@ jobs:
         continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: jat-*
+          pattern: jira-*
           path: built
           merge-multiple: true
 
@@ -183,15 +183,15 @@ jobs:
         run: |
           shopt -s nullglob
           mkdir -p built dist
-          if gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" --json assets --jq '.assets[].name' | grep -q '^jat-'; then
-            gh release download "${TAG}" --repo "${GITHUB_REPOSITORY}" --pattern 'jat-*' --dir dist
+          if gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" --json assets --jq '.assets[].name' | grep -q '^jira-'; then
+            gh release download "${TAG}" --repo "${GITHUB_REPOSITORY}" --pattern 'jira-*' --dir dist
           fi
           built=(built/*)
           if [ "${#built[@]}" -gt 0 ]; then
             cp "${built[@]}" dist/
           fi
           echo "has_built=$([ "${#built[@]}" -gt 0 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
-          archives=(dist/jat-*)
+          archives=(dist/jira-*)
           echo "has_archives=$([ "${#archives[@]}" -gt 0 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
 
       - name: Write and verify SHA256SUMS
@@ -205,8 +205,8 @@ jobs:
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: |
-            built/jat-*.tar.gz
-            built/jat-*.zip
+            built/jira-*.tar.gz
+            built/jira-*.zip
 
       - name: Upload the assets to the Release
         if: steps.collect.outputs.has_archives == 'true'

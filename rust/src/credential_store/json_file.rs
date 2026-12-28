@@ -182,7 +182,7 @@ impl AccountFile {
             });
         loaded.map_err(|reason| {
             StoreError::Failed(format!(
-                "Could not read {} ({reason}). Run: jat auth logout, then jat auth login",
+                "Could not read {} ({reason}). Run: jira auth logout, then jira auth login",
                 self.path.display()
             ))
         })

@@ -7,7 +7,7 @@ use crate::update::install::{Replace, replace_binary};
 use crate::update::version::Version;
 use crate::update::{archive, release, target};
 
-const UPDATE_USAGE: &str = "Usage: jat update [--check] [<version>] [--force]";
+const UPDATE_USAGE: &str = "Usage: jira update [--check] [<version>] [--force]";
 const EXIT_UPDATE_AVAILABLE: i32 = 10;
 
 pub struct UpdateEnv<'a> {
@@ -19,11 +19,11 @@ pub struct UpdateEnv<'a> {
 
 pub fn update(args: &ParsedArgs, ctx: &mut Ctx) -> i32 {
     let Some(target) = target::current() else {
-        return fail(ctx, "No prebuilt jat for this OS and CPU");
+        return fail(ctx, "No prebuilt jira for this OS and CPU");
     };
     let exe = match std::env::current_exe() {
         Ok(exe) => exe.canonicalize().unwrap_or(exe),
-        Err(error) => return fail(ctx, &format!("Cannot locate the jat binary: {error}")),
+        Err(error) => return fail(ctx, &format!("Cannot locate the jira binary: {error}")),
     };
     let env = UpdateEnv {
         current: env!("CARGO_PKG_VERSION"),
@@ -75,7 +75,7 @@ fn try_run(args: &ParsedArgs, ctx: &mut Ctx, env: &UpdateEnv) -> Result<i32, Str
     if requested.is_none() && desired < current {
         say(
             ctx,
-            &format!("jat {current} is newer than the latest release {desired}; nothing to do"),
+            &format!("jira {current} is newer than the latest release {desired}; nothing to do"),
         );
         return Ok(0);
     }

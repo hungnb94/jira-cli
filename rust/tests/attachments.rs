@@ -5,7 +5,7 @@ use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use jat::ctx::{Ctx, Http, Invocation, Platform, RawResponse, Request, RunResult, Runner};
+use jira::ctx::{Ctx, Http, Invocation, Platform, RawResponse, Request, RunResult, Runner};
 use serde_json::{Value, json};
 
 const ACCOUNT: &str = "me@example.com";
@@ -141,7 +141,7 @@ fn run(dir: &TempDir, http: &dyn Http, args: &[&str]) -> (i32, String, String) {
         http,
         platform: Platform::Linux,
     };
-    let code = jat::run_with(&args, &mut ctx);
+    let code = jira::run_with(&args, &mut ctx);
     (
         code,
         String::from_utf8(out).unwrap(),
@@ -220,7 +220,7 @@ fn list_rejects_an_invalid_issue_key_before_reading_the_config() {
     let dir = TempDir::new();
     assert_eq!(
         run(&dir, &jira(json!([])), &["list", "not-a-key"]),
-        outcome(1, "", "jat: Invalid Jira key: NOT-A-KEY\n")
+        outcome(1, "", "jira: Invalid Jira key: NOT-A-KEY\n")
     );
 }
 
@@ -231,7 +231,7 @@ fn list_reports_http_errors() {
     assert_eq!((code, out.as_str()), (1, ""));
     assert_eq!(
         err,
-        format!("jat: GET {API}/rest/api/3/issue/PROJ-2 -> HTTP 404\n")
+        format!("jira: GET {API}/rest/api/3/issue/PROJ-2 -> HTTP 404\n")
     );
 }
 
@@ -357,7 +357,7 @@ fn get_rejects_an_invalid_issue_key_before_reading_the_config() {
     let dir = TempDir::new();
     assert_eq!(
         run(&dir, &jira(json!([])), &["get", "bad"]),
-        outcome(1, "", "jat: Invalid Jira key: BAD\n")
+        outcome(1, "", "jira: Invalid Jira key: BAD\n")
     );
 }
 
@@ -368,7 +368,7 @@ fn get_rejects_a_bad_max_size_before_reading_the_config() {
         let flag = format!("--max-size={max_size}");
         assert_eq!(
             run(&dir, &jira(json!([])), &["get", "PROJ-1", &flag]),
-            outcome(1, "", "jat: --max-size must be a positive number of MB\n"),
+            outcome(1, "", "jira: --max-size must be a positive number of MB\n"),
             "{max_size}"
         );
     }
@@ -401,7 +401,7 @@ fn list_and_get_need_a_login() {
             outcome(
                 1,
                 "",
-                "jat: Not logged in. Run: jat auth login --site <name>.atlassian.net --email <email>\n"
+                "jira: Not logged in. Run: jira auth login --site <name>.atlassian.net --email <email>\n"
             )
         );
     }
@@ -530,7 +530,7 @@ fn upload_checks_every_path_before_sending_anything() {
     let http = upload_replying(200, None);
     assert_eq!(
         run(&dir, &http, &["upload", "PROJ-1", &good, &missing]),
-        outcome(1, "", &format!("jat: File not found: {missing}\n"))
+        outcome(1, "", &format!("jira: File not found: {missing}\n"))
     );
     assert!(http.requests.borrow().is_empty());
 }
@@ -545,7 +545,7 @@ fn upload_explains_a_403_from_jira() {
         &upload_args("PROJ-1", &files, &[]),
     );
     assert_eq!((code, out.as_str()), (1, ""));
-    assert!(err.starts_with("jat: Upload failed: no permission to attach files to PROJ-1. "));
+    assert!(err.starts_with("jira: Upload failed: no permission to attach files to PROJ-1. "));
     assert!(err.ends_with("HTTP 403)\n"));
 }
 
@@ -560,7 +560,7 @@ fn upload_explains_a_gateway_401_caused_by_a_read_only_token() {
     let (code, _, err) = run(&dir, &http, &upload_args("PROJ-1", &files, &[]));
     assert_eq!(code, 1);
     assert!(err.starts_with(
-        "jat: Upload failed: the API token lacks the write:jira-work scope needed to attach files to PROJ-1."
+        "jira: Upload failed: the API token lacks the write:jira-work scope needed to attach files to PROJ-1."
     ));
     assert!(err.ends_with("HTTP 401: Unauthorized; scope does not match)\n"));
 }
@@ -571,11 +571,11 @@ fn upload_needs_files_and_a_valid_key() {
     let http = upload_replying(200, None);
     assert_eq!(
         run(&dir, &http, &["upload", "PROJ-1"]),
-        outcome(1, "", "jat: No files to upload\n")
+        outcome(1, "", "jira: No files to upload\n")
     );
     assert_eq!(
         run(&dir, &http, &["upload", "nope", "a.log"]),
-        outcome(1, "", "jat: Invalid Jira key: NOPE\n")
+        outcome(1, "", "jira: Invalid Jira key: NOPE\n")
     );
     assert!(http.requests.borrow().is_empty());
 }
@@ -590,7 +590,7 @@ fn upload_checks_files_before_the_login() {
             &upload_replying(200, None),
             &["upload", "PROJ-1", &missing]
         ),
-        outcome(1, "", &format!("jat: File not found: {missing}\n"))
+        outcome(1, "", &format!("jira: File not found: {missing}\n"))
     );
     let [good, _] = upload_files(&dir);
     assert_eq!(
@@ -602,7 +602,7 @@ fn upload_checks_files_before_the_login() {
         outcome(
             1,
             "",
-            "jat: Not logged in. Run: jat auth login --site <name>.atlassian.net --email <email>\n"
+            "jira: Not logged in. Run: jira auth login --site <name>.atlassian.net --email <email>\n"
         )
     );
 }

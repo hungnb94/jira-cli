@@ -90,7 +90,7 @@ impl CredentialStore for SecretServiceStore<'_> {
         let token = self.lookup(account)?;
         if token.is_empty() {
             return Err(StoreError::Failed(
-                "No token in the Secret Service keyring, or the keyring is locked or not running. Run: jat auth login".to_string(),
+                "No token in the Secret Service keyring, or the keyring is locked or not running. Run: jira auth login".to_string(),
             ));
         }
         Ok(token)

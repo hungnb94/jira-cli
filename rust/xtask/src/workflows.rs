@@ -59,10 +59,10 @@ fn publish_assets_runs_after_a_failed_build_leg() {
 }
 
 #[test]
-fn release_download_happens_only_after_finding_jat_assets_there() {
+fn release_download_happens_only_after_finding_jira_assets_there() {
     let text = workflow("release-assets.yml");
     let publish = job(&text, "publish-assets");
-    let guard = publish.find("grep -q '^jat-'").expect("guard missing");
+    let guard = publish.find("grep -q '^jira-'").expect("guard missing");
     let download = publish
         .find("gh release download")
         .expect("download missing");

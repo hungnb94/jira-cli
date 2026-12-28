@@ -50,7 +50,7 @@ pub fn run_with(args: &[String], ctx: &mut Ctx) -> i32 {
     let parsed = match args::parse(args) {
         Ok(parsed) => parsed,
         Err(error) => {
-            let _ = writeln!(ctx.err, "jat: {error}");
+            let _ = writeln!(ctx.err, "jira: {error}");
             return 1;
         }
     };

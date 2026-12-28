@@ -1,7 +1,7 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
-use jat::config::{Config, config_dir, config_path, home_dir, load_config, save_config};
+use jira::config::{Config, config_dir, config_path, home_dir, load_config, save_config};
 
 fn env(vars: &[(&str, &str)]) -> impl Fn(&str) -> Option<OsString> {
     let vars: Vec<(String, OsString)> = vars

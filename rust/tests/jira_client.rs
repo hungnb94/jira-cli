@@ -5,11 +5,11 @@ use std::io::{self, Read};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use jat::ctx::{Http, RawResponse, Request};
-use jat::jira_client::{
+use jira::ctx::{Http, RawResponse, Request};
+use jira::jira_client::{
     Attachment, JiraClient, RequestError, check_attachment_id, check_issue_key, read_error_detail,
 };
-use jat::upload::UploadFile;
+use jira::upload::UploadFile;
 
 const API: &str = "https://acme.atlassian.net";
 const MEDIA: &str = "https://api.media.atlassian.com";

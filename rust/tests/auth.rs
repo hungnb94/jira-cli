@@ -4,7 +4,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use jat::ctx::{
+use jira::ctx::{
     Ctx, Http, HttpResponse, Invocation, Platform, RawResponse, Request, RunResult, Runner,
 };
 
@@ -112,7 +112,7 @@ fn run_full(
         http,
         platform,
     };
-    let code = jat::run_with(&args, &mut ctx);
+    let code = jira::run_with(&args, &mut ctx);
     (
         code,
         String::from_utf8(out).unwrap(),
@@ -145,7 +145,7 @@ fn without_a_config_status_fails_and_logout_succeeds() {
 fn an_unknown_store_exits_1() {
     let dir = TempDir::new("unknown");
     dir.write_config(Some("nope"), None);
-    let expected = outcome(1, "", "jat: Unknown credential store: nope\n");
+    let expected = outcome(1, "", "jira: Unknown credential store: nope\n");
     assert_eq!(run(&dir, &["auth", "status"]), expected);
     assert_eq!(run(&dir, &["auth", "logout"]), expected);
 }
@@ -251,7 +251,7 @@ fn jat_config_moves_the_config_but_not_the_token_file() {
         platform: Platform::Linux,
     };
     let args = ["auth".to_string(), "status".to_string()];
-    assert_eq!(jat::run_with(&args, &mut ctx), 0);
+    assert_eq!(jira::run_with(&args, &mut ctx), 0);
     assert!(
         String::from_utf8(out)
             .unwrap()
@@ -502,32 +502,32 @@ fn login_http_failures_exit_1_without_storing_anything() {
     let cases = [
         (
             FakeHttp::default().with(DIRECT, 500, "{}"),
-            "jat: GET https://acme.atlassian.net/rest/api/3/myself -> HTTP 500\n".to_string(),
+            "jira: GET https://acme.atlassian.net/rest/api/3/myself -> HTTP 500\n".to_string(),
         ),
         (
             FakeHttp::default()
                 .with(DIRECT, 403, "")
                 .with(TENANT, 404, ""),
-            "jat: Could not resolve cloudId for acme.atlassian.net (HTTP 404)\n".to_string(),
+            "jira: Could not resolve cloudId for acme.atlassian.net (HTTP 404)\n".to_string(),
         ),
         (
             FakeHttp::default()
                 .with(DIRECT, 403, "")
                 .with(TENANT, 200, r#"{"cloudId":""}"#),
-            "jat: Could not resolve cloudId for acme.atlassian.net\n".to_string(),
+            "jira: Could not resolve cloudId for acme.atlassian.net\n".to_string(),
         ),
         (
             FakeHttp::default()
                 .with(DIRECT, 401, "")
                 .with(TENANT, 200, r#"{"cloudId":"c1"}"#)
                 .with(gateway, 403, ""),
-            "jat: Token rejected. Check the email, the token, and that it has scopes \
+            "jira: Token rejected. Check the email, the token, and that it has scopes \
              read:jira-work and read:jira-user\n"
                 .to_string(),
         ),
         (
             FakeHttp::default(),
-            format!("jat: unexpected GET {DIRECT}\n"),
+            format!("jira: unexpected GET {DIRECT}\n"),
         ),
     ];
     for (http, expected) in cases {
@@ -554,7 +554,7 @@ fn login_http_failures_exit_1_without_storing_anything() {
 fn login_checks_site_email_and_token_like_node() {
     let dir = TempDir::new("login-input");
     let http = myself_ok();
-    let site_error = "jat: --site must look like <name>.atlassian.net\n";
+    let site_error = "jira: --site must look like <name>.atlassian.net\n";
     for args in [
         &["auth", "login", "--site", "example.com", "--email", ACCOUNT][..],
         &["auth", "login", "--email", ACCOUNT],
@@ -588,14 +588,14 @@ fn login_checks_site_email_and_token_like_node() {
         ];
         assert_eq!(
             linux_login(&dir, &http, &args),
-            outcome(1, "", "jat: --email is required\n"),
+            outcome(1, "", "jira: --email is required\n"),
             "{email}"
         );
     }
     let runner = ScriptedRunner::default();
     assert_eq!(
         run_full(&dir.0, &runner, &http, Platform::Linux, "  \nx\n", &LOGIN),
-        outcome(1, "", &format!("{NOT_A_TERMINAL}jat: Empty token\n"))
+        outcome(1, "", &format!("{NOT_A_TERMINAL}jira: Empty token\n"))
     );
     assert!(http.calls.borrow().is_empty());
 }
@@ -810,7 +810,7 @@ fn without_a_home_directory_auth_fails_instead_of_using_the_cwd() {
             platform: Platform::Linux,
         };
         let args = ["auth".to_string(), command.to_string()];
-        assert_eq!(jat::run_with(&args, &mut ctx), 1);
+        assert_eq!(jira::run_with(&args, &mut ctx), 1);
         let err = String::from_utf8(err).unwrap();
         assert!(err.contains("cannot find the home directory"), "{err}");
         assert!(out.is_empty());
