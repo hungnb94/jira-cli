@@ -57,7 +57,7 @@ fn executable(path: &Path, body: &str) {
 }
 
 fn asset_name(target: &str) -> String {
-    format!("jat-{target}.tar.gz")
+    format!("jira-{target}.tar.gz")
 }
 
 fn tar_gz(name: &str, data: &[u8]) -> Vec<u8> {
@@ -73,11 +73,11 @@ fn tar_gz(name: &str, data: &[u8]) -> Vec<u8> {
 
 fn fixtures(dir: &Path, version: &str, corrupt_sums: bool, empty_sums: bool) {
     fs::create_dir_all(dir).unwrap();
-    let jat = format!("#!/bin/sh\necho \"jat {version}\"\n");
+    let jira = format!("#!/bin/sh\necho \"jira {version}\"\n");
     let mut sums = String::new();
     for target in UNIX_TARGETS {
         let name = asset_name(target);
-        let archive = tar_gz("jat", jat.as_bytes());
+        let archive = tar_gz("jira", jira.as_bytes());
         fs::write(dir.join(&name), &archive).unwrap();
         let hex = if corrupt_sums {
             "0".repeat(64)
@@ -199,7 +199,7 @@ cp \"$src\" \"$out\"
     if opts.fail_copy {
         executable(
             &bin.join("cp"),
-            "#!/bin/sh\ncase \"$2\" in\n  *jat.new) echo partial > \"$2\"; exit 1 ;;\nesac\nexec /bin/cp \"$@\"\n",
+            "#!/bin/sh\ncase \"$2\" in\n  *jira.new) echo partial > \"$2\"; exit 1 ;;\nesac\nexec /bin/cp \"$@\"\n",
         );
     }
     let home = opts.home.unwrap_or_else(|| root.join("home"));
@@ -208,7 +208,7 @@ cp \"$src\" \"$out\"
     let dir = opts
         .env
         .iter()
-        .find(|(key, _)| *key == "JAT_INSTALL_DIR")
+        .find(|(key, _)| *key == "JIRA_INSTALL_DIR")
         .map(|(_, value)| PathBuf::from(value))
         .unwrap_or_else(|| home.join(".local").join("bin"));
     let isolated = opts.downloader.is_some();
@@ -238,7 +238,7 @@ cp \"$src\" \"$out\"
         .env("HOME", &home)
         .env("PATH", path)
         .env("CLAUDE_CONFIG_DIR", &claude_dir)
-        .env("JAT_INSTALL_TTY", tty);
+        .env("JIRA_INSTALL_TTY", tty);
     for (key, value) in &opts.env {
         command.env(key, value);
     }
@@ -299,17 +299,17 @@ fn maps_each_platform_to_its_target_from_the_resolved_latest_tag() {
         ];
         expected.sort();
         assert_eq!(urls, expected, "{os} {cpu}");
-        assert_eq!(version(&r.home.join(".local/bin/jat")), "jat 1.2.3");
+        assert_eq!(version(&r.home.join(".local/bin/jira")), "jira 1.2.3");
     }
 }
 
 #[test]
-fn downloads_the_pinned_jat_version() {
+fn downloads_the_pinned_jira_version() {
     let r = run(
         "Linux",
         "x86_64",
         Opts {
-            env: vec![("JAT_VERSION", "0.5.4".into())],
+            env: vec![("JIRA_VERSION", "0.5.4".into())],
             version: "0.5.4",
             ..Opts::default()
         },
@@ -322,23 +322,23 @@ fn downloads_the_pinned_jat_version() {
         "{:?}",
         r.urls
     );
-    assert_eq!(version(&r.dir.join("jat")), "jat 0.5.4");
+    assert_eq!(version(&r.dir.join("jira")), "jira 0.5.4");
 }
 
 #[test]
-fn installs_into_jat_install_dir() {
+fn installs_into_jira_install_dir() {
     let dir = temp_dir("install-dir").join("tools");
     let r = run(
         "Darwin",
         "arm64",
         Opts {
-            env: vec![("JAT_INSTALL_DIR", dir.display().to_string())],
+            env: vec![("JIRA_INSTALL_DIR", dir.display().to_string())],
             ..Opts::default()
         },
     );
     assert_eq!(r.status, Some(0), "{}", r.out);
-    assert_eq!(version(&dir.join("jat")), "jat 1.2.3");
-    assert!(!r.home.join(".local/bin/jat").exists());
+    assert_eq!(version(&dir.join("jira")), "jira 1.2.3");
+    assert!(!r.home.join(".local/bin/jira").exists());
 }
 
 #[test]
@@ -353,7 +353,7 @@ fn refuses_a_checksum_mismatch_and_leaves_the_install_dir_untouched() {
     );
     assert_ne!(r.status, Some(0));
     assert!(r.out.to_lowercase().contains("checksum"), "{}", r.out);
-    assert!(!r.dir.join("jat").exists());
+    assert!(!r.dir.join("jira").exists());
 }
 
 #[test]
@@ -368,7 +368,7 @@ fn refuses_a_sha256sums_without_a_line_for_the_asset() {
     );
     assert_ne!(r.status, Some(0));
     assert!(r.out.contains("SHA256SUMS has no line"), "{}", r.out);
-    assert!(!r.dir.join("jat").exists());
+    assert!(!r.dir.join("jira").exists());
 }
 
 #[test]
@@ -383,7 +383,7 @@ fn downloads_with_wget_when_curl_is_missing() {
     );
     assert_eq!(r.status, Some(0), "{}", r.out);
     assert_eq!(r.urls.len(), 3, "{:?}", r.urls);
-    assert_eq!(version(&r.dir.join("jat")), "jat 1.2.3");
+    assert_eq!(version(&r.dir.join("jira")), "jira 1.2.3");
 }
 
 #[test]
@@ -398,7 +398,7 @@ fn fails_with_a_message_when_neither_curl_nor_wget_exists() {
     );
     assert_ne!(r.status, Some(0));
     assert!(r.out.contains("need curl or wget"), "{}", r.out);
-    assert!(!r.dir.join("jat").exists());
+    assert!(!r.dir.join("jira").exists());
 }
 
 #[test]
@@ -418,7 +418,7 @@ fn removes_its_temp_dir_when_the_install_fails() {
 }
 
 #[test]
-fn removes_the_partial_jat_new_when_copying_into_the_install_dir_fails() {
+fn removes_the_partial_jira_new_when_copying_into_the_install_dir_fails() {
     let r = run(
         "Linux",
         "x86_64",
@@ -429,8 +429,8 @@ fn removes_the_partial_jat_new_when_copying_into_the_install_dir_fails() {
     );
     assert_ne!(r.status, Some(0));
     assert!(r.out.contains("could not install"), "{}", r.out);
-    assert!(!r.dir.join("jat.new").exists());
-    assert!(!r.dir.join("jat").exists());
+    assert!(!r.dir.join("jira.new").exists());
+    assert!(!r.dir.join("jira").exists());
 }
 
 #[test]
@@ -463,7 +463,7 @@ fn replaces_an_existing_binary_on_rerun() {
         },
     );
     assert_eq!(second.status, Some(0), "{}", second.out);
-    assert_eq!(version(&first.dir.join("jat")), "jat 2.0.0");
+    assert_eq!(version(&first.dir.join("jira")), "jira 2.0.0");
 }
 
 #[test]
@@ -498,12 +498,12 @@ fn case_arms_cover_exactly_the_non_windows_release_targets() {
 }
 
 #[test]
-fn jat_install_skill_1_installs_the_skill_for_the_installed_tag_without_asking() {
+fn jira_install_skill_1_installs_the_skill_for_the_installed_tag_without_asking() {
     let r = run(
         "Linux",
         "x86_64",
         Opts {
-            env: vec![("JAT_INSTALL_SKILL", "1".into())],
+            env: vec![("JIRA_INSTALL_SKILL", "1".into())],
             ..Opts::default()
         },
     );
@@ -519,14 +519,14 @@ fn jat_install_skill_1_installs_the_skill_for_the_installed_tag_without_asking()
 }
 
 #[test]
-fn jat_install_skill_1_uses_the_pinned_jat_version_as_the_tag() {
+fn jira_install_skill_1_uses_the_pinned_jira_version_as_the_tag() {
     let r = run(
         "Linux",
         "x86_64",
         Opts {
             env: vec![
-                ("JAT_INSTALL_SKILL", "1".into()),
-                ("JAT_VERSION", "0.5.4".into()),
+                ("JIRA_INSTALL_SKILL", "1".into()),
+                ("JIRA_VERSION", "0.5.4".into()),
             ],
             version: "0.5.4",
             ..Opts::default()
@@ -543,12 +543,12 @@ fn jat_install_skill_1_uses_the_pinned_jat_version_as_the_tag() {
 }
 
 #[test]
-fn jat_install_skill_0_skips_the_skill_without_asking() {
+fn jira_install_skill_0_skips_the_skill_without_asking() {
     let r = run(
         "Linux",
         "x86_64",
         Opts {
-            env: vec![("JAT_INSTALL_SKILL", "0".into())],
+            env: vec![("JIRA_INSTALL_SKILL", "0".into())],
             tty_file: Some(tty_answering("y\n")),
             ..Opts::default()
         },
@@ -627,7 +627,7 @@ fn the_skill_and_the_binary_come_from_the_same_tag_resolved_once() {
         "Linux",
         "x86_64",
         Opts {
-            env: vec![("JAT_INSTALL_SKILL", "1".into())],
+            env: vec![("JIRA_INSTALL_SKILL", "1".into())],
             version: "4.5.6",
             ..Opts::default()
         },
@@ -657,5 +657,5 @@ fn the_skill_and_the_binary_come_from_the_same_tag_resolved_once() {
         "{:?}",
         r.urls
     );
-    assert_eq!(version(&r.dir.join("jat")), "jat 4.5.6");
+    assert_eq!(version(&r.dir.join("jira")), "jira 4.5.6");
 }

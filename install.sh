@@ -1,11 +1,11 @@
 #!/bin/sh
 
 say() {
-  printf 'jat-install: %s\n' "$*"
+  printf 'jira-install: %s\n' "$*"
 }
 
 err() {
-  printf 'jat-install: error: %s\n' "$*" >&2
+  printf 'jira-install: error: %s\n' "$*" >&2
   exit 1
 }
 
@@ -17,7 +17,7 @@ detect_target() {
     Darwin/x86_64) echo x86_64-apple-darwin ;;
     Linux/x86_64 | Linux/amd64) echo x86_64-unknown-linux-musl ;;
     Linux/aarch64 | Linux/arm64) echo aarch64-unknown-linux-musl ;;
-    *) err "no prebuilt jat for OS '$os' and CPU '$cpu'" ;;
+    *) err "no prebuilt jira for OS '$os' and CPU '$cpu'" ;;
   esac
 }
 
@@ -27,7 +27,7 @@ fetch() {
   elif command -v wget >/dev/null 2>&1; then
     wget -qO "$2" "$1"
   else
-    err "need curl or wget to download jat"
+    err "need curl or wget to download jira"
   fi
 }
 
@@ -63,11 +63,11 @@ install_skill() {
 }
 
 ask_skill() {
-  case "${JAT_INSTALL_SKILL:-}" in
+  case "${JIRA_INSTALL_SKILL:-}" in
     1) install_skill; return 0 ;;
     0) return 0 ;;
   esac
-  tty=${JAT_INSTALL_TTY:-/dev/tty}
+  tty=${JIRA_INSTALL_TTY:-/dev/tty}
   ( : <"$tty" ) 2>/dev/null || return 0
   printf 'Cài agent skill jira-attachments cho Claude Code? [y/N] '
   answer=
@@ -82,9 +82,9 @@ main() {
   set -eu
   releases=https://github.com/hungnb94/jira-cli/releases
   target=$(detect_target)
-  asset="jat-$target.tar.gz"
-  dir=${JAT_INSTALL_DIR:-$HOME/.local/bin}
-  tag=${JAT_VERSION:-$(latest_tag)}
+  asset="jira-$target.tar.gz"
+  dir=${JIRA_INSTALL_DIR:-$HOME/.local/bin}
+  tag=${JIRA_VERSION:-$(latest_tag)}
   if [ -n "$tag" ]; then
     base="$releases/download/$tag"
   else
@@ -105,15 +105,15 @@ main() {
   [ "$actual" = "$expected" ] || err "checksum mismatch for $asset (expected $expected, got $actual)"
 
   mkdir "$tmp/unpack"
-  tar -xzf "$tmp/$asset" -C "$tmp/unpack" jat
-  chmod 755 "$tmp/unpack/jat"
+  tar -xzf "$tmp/$asset" -C "$tmp/unpack" jira
+  chmod 755 "$tmp/unpack/jira"
   mkdir -p "$dir"
-  if ! { cp "$tmp/unpack/jat" "$dir/jat.new" && mv -f "$dir/jat.new" "$dir/jat"; }; then
-    rm -f "$dir/jat.new"
-    err "could not install jat into $dir"
+  if ! { cp "$tmp/unpack/jira" "$dir/jira.new" && mv -f "$dir/jira.new" "$dir/jira"; }; then
+    rm -f "$dir/jira.new"
+    err "could not install jira into $dir"
   fi
 
-  say "installed $("$dir/jat" --version 2>/dev/null || echo jat) to $dir/jat"
+  say "installed $("$dir/jira" --version 2>/dev/null || echo jira) to $dir/jira"
   case ":$PATH:" in
     *":$dir:"*) ;;
     *) say "$dir is not on your PATH; add it with: export PATH=\"$dir:\$PATH\"" ;;
