@@ -2,15 +2,15 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const USAGE: &str = "Usage:
-  jira auth login --site <name>.atlassian.net --email <email> [--allow-silent-read]
-  jira auth status
-  jira auth logout
-  jira list <KEY> [--json]
-  jira get <KEY> [--out <dir>] [--filter <text>] [--max-size <MB>] [--json]
-  jira upload <KEY> <file>... [--json]
-  jira update [--check] [<version>] [--force]
+const USAGE: &str = "Usage: jira <group> <command> [options]
+  auth  login, status, logout
+  list
+  get
+  upload
+  update
   jira --version
+
+Run jira <group> --help for the syntax of each command.
 
 The API token is read from a hidden prompt (or the first line of stdin) and stored only in the OS credential
 store: macOS Keychain, a DPAPI-encrypted file on Windows, or the Secret Service keyring on Linux (with a 0600

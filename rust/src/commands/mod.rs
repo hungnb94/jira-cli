@@ -4,14 +4,23 @@ pub mod shared;
 pub mod update;
 
 use crate::args::{self, OptionSpec, ParsedArgs, ROOT, flag, value};
+use crate::cli_error::CliError;
 use crate::ctx::Ctx;
-use crate::usage::USAGE;
+use crate::usage;
 
-pub type Handler = fn(&ParsedArgs, &mut Ctx) -> i32;
+/// Commands that predate per-command syntax errors keep exit code 1.
+pub const LEGACY_SYNTAX_EXIT: i32 = 1;
+pub const SYNTAX_EXIT: i32 = 2;
+
+pub type Handler = fn(&ParsedArgs, &mut Ctx) -> Result<i32, CliError>;
 
 pub struct Command {
     pub path: &'static [&'static str],
     pub options: &'static [OptionSpec],
+    /// The syntax, without "Usage:".
+    pub usage: &'static str,
+    pub max_operands: usize,
+    pub syntax_exit: i32,
     pub run: Handler,
 }
 
@@ -19,21 +28,33 @@ pub const COMMANDS: &[Command] = &[
     Command {
         path: &["auth", "login"],
         options: &[value("site"), value("email"), flag("allow-silent-read")],
+        usage: "jira auth login --site <name>.atlassian.net --email <email> [--allow-silent-read]",
+        max_operands: usize::MAX,
+        syntax_exit: LEGACY_SYNTAX_EXIT,
         run: auth::login,
     },
     Command {
         path: &["auth", "status"],
         options: &[],
+        usage: "jira auth status",
+        max_operands: usize::MAX,
+        syntax_exit: LEGACY_SYNTAX_EXIT,
         run: auth::status,
     },
     Command {
         path: &["auth", "logout"],
         options: &[],
+        usage: "jira auth logout",
+        max_operands: usize::MAX,
+        syntax_exit: LEGACY_SYNTAX_EXIT,
         run: auth::logout,
     },
     Command {
         path: &["list"],
         options: &[value("filter"), flag("json")],
+        usage: "jira list <KEY> [--json]",
+        max_operands: usize::MAX,
+        syntax_exit: LEGACY_SYNTAX_EXIT,
         run: attachments::list,
     },
     Command {
@@ -44,16 +65,25 @@ pub const COMMANDS: &[Command] = &[
             value("max-size"),
             flag("json"),
         ],
+        usage: "jira get <KEY> [--out <dir>] [--filter <text>] [--max-size <MB>] [--json]",
+        max_operands: usize::MAX,
+        syntax_exit: LEGACY_SYNTAX_EXIT,
         run: attachments::get,
     },
     Command {
         path: &["upload"],
         options: &[flag("json")],
+        usage: "jira upload <KEY> <file>... [--json]",
+        max_operands: usize::MAX,
+        syntax_exit: LEGACY_SYNTAX_EXIT,
         run: attachments::upload,
     },
     Command {
         path: &["update"],
         options: update::OPTIONS,
+        usage: update::USAGE,
+        max_operands: usize::MAX,
+        syntax_exit: LEGACY_SYNTAX_EXIT,
         run: update::update,
     },
 ];
@@ -70,12 +100,11 @@ fn find<'a>(commands: &'a [Command], words: &[String]) -> Option<&'a Command> {
 }
 
 fn print_version(ctx: &mut Ctx) -> i32 {
-    let _ = writeln!(ctx.out, "{}", env!("CARGO_PKG_VERSION"));
-    0
+    print_line(ctx, env!("CARGO_PKG_VERSION"))
 }
 
-fn print_usage(ctx: &mut Ctx) -> i32 {
-    let _ = writeln!(ctx.out, "{USAGE}");
+fn print_line(ctx: &mut Ctx, text: &str) -> i32 {
+    let _ = writeln!(ctx.out, "{text}");
     0
 }
 
@@ -89,39 +118,64 @@ pub fn dispatch(commands: &[Command], argv: &[String], ctx: &mut Ctx) -> i32 {
     let words = args::words(argv, &known);
     match find(commands, &words) {
         Some(command) => run_command(command, argv, ctx),
-        None => run_without_command(&words, argv, ctx),
+        None => run_without_command(commands, &words, argv, ctx),
     }
 }
 
 fn run_command(command: &Command, argv: &[String], ctx: &mut Ctx) -> i32 {
     let mut parsed = match args::parse(argv, command.options) {
         Ok(parsed) => parsed,
-        Err(error) => {
-            let _ = writeln!(ctx.err, "jira: {error}");
-            return 1;
-        }
+        Err(error) => return syntax_error(command, &error.to_string(), ctx),
     };
     parsed.command_len = command.path.len();
     if parsed.has("version") {
-        print_version(ctx)
-    } else if parsed.has("help") {
-        print_usage(ctx)
-    } else {
-        (command.run)(&parsed, ctx)
+        return print_version(ctx);
+    }
+    if parsed.has("help") {
+        return print_line(ctx, &format!("Usage: {}", command.usage));
+    }
+    match run_handler(command, &parsed, ctx) {
+        Ok(code) => code,
+        Err(CliError::Usage(message)) => syntax_error(command, &message, ctx),
+        Err(CliError::Failed(message)) => shared::fail(ctx, &message),
     }
 }
 
-fn run_without_command(words: &[String], argv: &[String], ctx: &mut Ctx) -> i32 {
+fn run_handler(command: &Command, parsed: &ParsedArgs, ctx: &mut Ctx) -> Result<i32, CliError> {
+    if let Some(extra) = parsed.operands().get(command.max_operands) {
+        return Err(CliError::Usage(format!("Unexpected argument '{extra}'")));
+    }
+    (command.run)(parsed, ctx)
+}
+
+fn syntax_error(command: &Command, message: &str, ctx: &mut Ctx) -> i32 {
+    shared::fail(ctx, message);
+    if command.syntax_exit == SYNTAX_EXIT {
+        let _ = writeln!(ctx.err, "usage: {}", command.usage);
+    }
+    command.syntax_exit
+}
+
+fn run_without_command(
+    commands: &[Command],
+    words: &[String],
+    argv: &[String],
+    ctx: &mut Ctx,
+) -> i32 {
     match args::parse(argv, ROOT) {
         Ok(parsed) if parsed.has("version") => print_version(ctx),
-        Ok(parsed) if words.is_empty() || parsed.has("help") => print_usage(ctx),
-        Err(error) if words.is_empty() => {
-            let _ = writeln!(ctx.err, "jira: {error}");
-            1
+        Ok(_) if words.is_empty() => print_line(ctx, &usage::full(commands)),
+        Ok(parsed) if parsed.has("help") => {
+            let help = match words.first() {
+                Some(name) if usage::is_group(commands, name) => usage::group(commands, name),
+                _ => usage::full(commands),
+            };
+            print_line(ctx, &help)
         }
+        Err(error) if words.is_empty() => shared::fail(ctx, &error.to_string()),
         _ => {
-            let _ = writeln!(ctx.err, "{USAGE}");
-            2
+            let _ = writeln!(ctx.err, "{}", usage::full(commands));
+            SYNTAX_EXIT
         }
     }
 }

@@ -1,5 +1,6 @@
 pub mod api;
 pub mod args;
+pub mod cli_error;
 pub mod commands;
 pub mod config;
 pub mod credential_store;

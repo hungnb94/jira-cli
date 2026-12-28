@@ -1,5 +1,6 @@
-use super::shared::{Session, config_path, fail, printable, session, store_deps};
+use super::shared::{Session, config_path, printable, session, store_deps};
 use crate::args::ParsedArgs;
+use crate::cli_error::CliError;
 use crate::config::{self, Config};
 use crate::credential_store::{self, CredentialStore, LEGACY_STORE, StoreDeps};
 use crate::ctx::{Ctx, Http, HttpResponse};
@@ -9,25 +10,20 @@ const SKILL_HINT: &str =
     "Tip: add the agent skill with: npx skills add hungnb94/jira-cli --skill jira-attachments";
 const TOKEN_REJECTED: &str = "Token rejected. Check the email, the token, and that it has scopes read:jira-work and read:jira-user";
 
-pub fn status(_args: &ParsedArgs, ctx: &mut Ctx) -> i32 {
-    let Session { config, store } = match session(ctx) {
-        Ok(Some(session)) => session,
-        Ok(None) => {
-            let _ = writeln!(ctx.out, "Not logged in.");
-            return 1;
-        }
-        Err(message) => return fail(ctx, &message),
+pub fn status(_args: &ParsedArgs, ctx: &mut Ctx) -> Result<i32, CliError> {
+    let Some(Session { config, store }) = session(ctx)? else {
+        let _ = writeln!(ctx.out, "Not logged in.");
+        return Ok(1);
     };
-    let stored = match store.has(&config.email) {
-        Ok(stored) => stored,
-        Err(error) => return fail(ctx, &error.to_string()),
-    };
+    let stored = store
+        .has(&config.email)
+        .map_err(|error| error.to_string())?;
     let _ = writeln!(
         ctx.out,
         "{}",
         render_status(&config, &store.label(), stored)
     );
-    if stored { 0 } else { 1 }
+    Ok(if stored { 0 } else { 1 })
 }
 
 pub fn render_status(config: &Config, label: &str, stored: bool) -> String {
@@ -45,32 +41,25 @@ pub fn render_status(config: &Config, label: &str, stored: bool) -> String {
     lines.join("\n")
 }
 
-pub fn logout(_args: &ParsedArgs, ctx: &mut Ctx) -> i32 {
-    let Session { config, store } = match session(ctx) {
-        Ok(Some(session)) => session,
-        Ok(None) => {
-            let _ = writeln!(ctx.out, "Not logged in.");
-            return 0;
-        }
-        Err(message) => return fail(ctx, &message),
+pub fn logout(_args: &ParsedArgs, ctx: &mut Ctx) -> Result<i32, CliError> {
+    let Some(Session { config, store }) = session(ctx)? else {
+        let _ = writeln!(ctx.out, "Not logged in.");
+        return Ok(0);
     };
-    match store.delete(&config.email) {
-        Ok(true) => {
-            let _ = writeln!(ctx.out, "Token removed from {}.", store.label());
-        }
-        Ok(false) => {
-            let _ = writeln!(ctx.out, "No token was stored.");
-        }
-        Err(error) => return fail(ctx, &error.to_string()),
-    }
-    0
+    let removed = store
+        .delete(&config.email)
+        .map_err(|error| error.to_string())?;
+    let _ = if removed {
+        writeln!(ctx.out, "Token removed from {}.", store.label())
+    } else {
+        writeln!(ctx.out, "No token was stored.")
+    };
+    Ok(0)
 }
 
-pub fn login(args: &ParsedArgs, ctx: &mut Ctx) -> i32 {
-    match try_login(args, ctx) {
-        Ok(()) => 0,
-        Err(message) => fail(ctx, &message),
-    }
+pub fn login(args: &ParsedArgs, ctx: &mut Ctx) -> Result<i32, CliError> {
+    try_login(args, ctx)?;
+    Ok(0)
 }
 
 fn try_login(args: &ParsedArgs, ctx: &mut Ctx) -> Result<(), String> {

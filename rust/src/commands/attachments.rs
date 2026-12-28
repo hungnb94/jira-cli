@@ -1,9 +1,10 @@
 use std::path::PathBuf;
 
-use super::shared::{Session, fail, printable, session};
+use super::shared::{Session, printable, session};
 use crate::api::attachments::{Attachment, AttachmentClient};
 use crate::api::keys::check_issue_key;
 use crate::args::ParsedArgs;
+use crate::cli_error::CliError;
 use crate::ctx::Ctx;
 use crate::download::{
     DownloadOptions, DownloadResult, DownloadStatus, download_attachments, select_attachments,
@@ -51,14 +52,7 @@ fn attachment_row(a: &Attachment) -> String {
     )
 }
 
-pub fn list(args: &ParsedArgs, ctx: &mut Ctx) -> i32 {
-    match try_list(args, ctx) {
-        Ok(()) => 0,
-        Err(message) => fail(ctx, &message),
-    }
-}
-
-fn try_list(args: &ParsedArgs, ctx: &mut Ctx) -> Result<(), String> {
+pub fn list(args: &ParsedArgs, ctx: &mut Ctx) -> Result<i32, CliError> {
     let key = issue_key(args)?;
     let filter = args.value("filter");
     let attachments = with_client(ctx, |client| {
@@ -66,7 +60,7 @@ fn try_list(args: &ParsedArgs, ctx: &mut Ctx) -> Result<(), String> {
     })?;
     if args.has("json") {
         let _ = writeln!(ctx.out, "{}", to_json(&attachments));
-        return Ok(());
+        return Ok(0);
     }
     if attachments.is_empty() {
         let _ = match filter.filter(|filter| !filter.is_empty()) {
@@ -77,17 +71,10 @@ fn try_list(args: &ParsedArgs, ctx: &mut Ctx) -> Result<(), String> {
     for attachment in &attachments {
         let _ = writeln!(ctx.out, "{}", attachment_row(attachment));
     }
-    Ok(())
+    Ok(0)
 }
 
-pub fn upload(args: &ParsedArgs, ctx: &mut Ctx) -> i32 {
-    match try_upload(args, ctx) {
-        Ok(()) => 0,
-        Err(message) => fail(ctx, &message),
-    }
-}
-
-fn try_upload(args: &ParsedArgs, ctx: &mut Ctx) -> Result<(), String> {
+pub fn upload(args: &ParsedArgs, ctx: &mut Ctx) -> Result<i32, CliError> {
     let key = issue_key(args)?;
     let files = open_upload_files(args.operands().get(1..).unwrap_or_default())?;
     let created = with_client(ctx, |client| {
@@ -97,26 +84,21 @@ fn try_upload(args: &ParsedArgs, ctx: &mut Ctx) -> Result<(), String> {
     })?;
     if args.has("json") {
         let _ = writeln!(ctx.out, "{}", to_json(&created));
-        return Ok(());
+        return Ok(0);
     }
     for attachment in &created {
         let _ = writeln!(ctx.out, "{}", attachment_row(attachment));
     }
-    Ok(())
+    Ok(0)
 }
 
-pub fn get(args: &ParsedArgs, ctx: &mut Ctx) -> i32 {
-    match try_get(args, ctx) {
-        Ok(code) => code,
-        Err(message) => fail(ctx, &message),
-    }
-}
-
-fn try_get(args: &ParsedArgs, ctx: &mut Ctx) -> Result<i32, String> {
+pub fn get(args: &ParsedArgs, ctx: &mut Ctx) -> Result<i32, CliError> {
     let key = issue_key(args)?;
     let max_mb = args.value("max-size").map_or(DEFAULT_MAX_MB, js_number);
     if !max_mb.is_finite() || max_mb <= 0.0 {
-        return Err("--max-size must be a positive number of MB".to_string());
+        return Err(CliError::Failed(
+            "--max-size must be a positive number of MB".to_string(),
+        ));
     }
     let out_dir = std::path::absolute(PathBuf::from(args.value("out").unwrap_or(&key)))
         .map_err(|error| error.to_string())?;

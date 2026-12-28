@@ -17,7 +17,7 @@ fn run(args: &[&str]) -> Outcome {
 }
 
 fn usage() -> String {
-    format!("{}\n", jira::usage::USAGE)
+    format!("{}\n", jira::usage::full(jira::commands::COMMANDS))
 }
 
 fn assert_outcome(args: &[&str], code: i32, out: &str, err: &str) {
