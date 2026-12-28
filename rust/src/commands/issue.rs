@@ -8,6 +8,7 @@ use super::shared::{Connection, connect, connect_session, not_logged_in, session
 use crate::api::keys::IssueRef;
 use crate::api::request::{ApiRequest, encode_uri_component};
 use crate::api::site::cloud_id;
+use crate::api::transport::Transport;
 use crate::args::ParsedArgs;
 use crate::cli_error::CliError;
 use crate::config::Config;
@@ -207,13 +208,55 @@ fn print_page(args: &ParsedArgs, ctx: &mut Ctx, page: &Value) {
     render::warn_notes(ctx, &notes);
 }
 
+/// Jira counts the matches in a request of its own.
+fn count(transport: &Transport, jql: &str) -> Result<u64, CliError> {
+    let request =
+        ApiRequest::read_post("/rest/api/3/search/approximate-count", json!({"jql": jql}));
+    let answer = transport.get_json(&request)?;
+    answer["count"]
+        .as_u64()
+        .ok_or_else(|| CliError::Failed("Jira returned no count".to_string()))
+}
+
+/// `--count` asks for no issues, so nothing that shapes them may come with it.
+fn check_count_options(args: &ParsedArgs) -> Result<(), CliError> {
+    let shaping = ["with-total", "fields", "limit", "page-token"];
+    match shaping.iter().find(|option| args.has(option)) {
+        Some(option) if args.has("count") => Err(CliError::Usage(format!(
+            "--count cannot be used with --{option}"
+        ))),
+        _ => Ok(()),
+    }
+}
+
 pub fn search(args: &ParsedArgs, ctx: &mut Ctx) -> Result<i32, CliError> {
     let jql = operand(args, 0, "<JQL>")?;
+    check_count_options(args)?;
     let request = ApiRequest::read_post("/rest/api/3/search/jql", search_body(args, jql)?);
-    let page = connect(ctx)?.transport.get_json(&request)?;
+    let transport = connect(ctx)?.transport;
+    if args.has("count") {
+        let total = count(&transport, jql)?;
+        if args.has("json") {
+            render::json(ctx, &json!({"count": total}), false);
+        } else {
+            render::line(ctx, &total.to_string());
+        }
+        return Ok(0);
+    }
+    let total = args
+        .has("with-total")
+        .then(|| count(&transport, jql))
+        .transpose()?;
+    let mut page = transport.get_json(&request)?;
     if args.has("json") {
+        if let Some(total) = total {
+            page["total"] = total.into();
+        }
         render::json(ctx, &page, args.has("adf"));
     } else {
+        if let Some(total) = total {
+            render::line(ctx, &format!("total: {total}"));
+        }
         print_page(args, ctx, &page);
     }
     Ok(0)

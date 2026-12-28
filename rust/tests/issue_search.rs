@@ -97,3 +97,56 @@ fn a_bad_query_shows_what_jira_says() {
         )
     );
 }
+
+fn count_url() -> String {
+    format!("POST {API}/rest/api/3/search/approximate-count")
+}
+
+#[test]
+fn count_sends_only_the_count_request() {
+    let result = run(
+        &["issue", "search", JQL, "--count"],
+        &[(200, r#"{"count":12}"#)],
+    );
+    assert_eq!((result.code, result.out.as_str()), (0, "12\n"));
+    assert_eq!(result.requests(), [count_url()]);
+    assert_eq!(result.sent[0].body, Some(json!({"jql": JQL})));
+    let result = run(
+        &["issue", "search", JQL, "--count", "--json"],
+        &[(200, r#"{"count":0}"#)],
+    );
+    assert_eq!(result.json(), json!({"count": 0}));
+}
+
+#[test]
+fn with_total_counts_and_then_searches() {
+    let replies = [(200, r#"{"count":12}"#), (200, PAGE)];
+    let result = run(&["issue", "search", JQL, "--with-total"], &replies);
+    assert_eq!(
+        result.out,
+        "total: 12\nPROJ-1\tBug\tOpen\tnone\tLogin fails\n"
+    );
+    assert_eq!(result.requests(), [count_url(), search_url()]);
+    let result = run(
+        &["issue", "search", JQL, "--with-total", "--json"],
+        &replies,
+    );
+    assert_eq!(result.json()["total"], 12);
+    assert_eq!(result.json()["issues"][0]["key"], "PROJ-1");
+}
+
+#[test]
+fn count_goes_with_no_option_that_shapes_the_issues() {
+    for extra in [
+        &["--with-total"][..],
+        &["--fields", "summary"],
+        &["--limit", "5"],
+        &["--page-token", "t"],
+    ] {
+        let mut argv = vec!["issue", "search", JQL, "--count"];
+        argv.extend(extra);
+        let result = run(&argv, &[]);
+        assert_eq!(result.code, 2, "{extra:?}");
+        assert!(result.sent.is_empty());
+    }
+}
