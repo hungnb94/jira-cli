@@ -5,6 +5,7 @@ pub mod issue;
 pub mod project;
 pub mod shared;
 pub mod site;
+pub mod transition;
 pub mod update;
 pub mod user;
 
@@ -115,6 +116,22 @@ pub const COMMANDS: &[Command] = &[
         max_operands: 1,
         syntax_exit: SYNTAX_EXIT,
         run: issue::search,
+    },
+    Command {
+        path: &["transition", "list"],
+        options: &[
+            value("expand"),
+            value("transition-id"),
+            flag("include-unavailable"),
+            flag("skip-remote-only"),
+            flag("sort-by-ops-bar"),
+            flag("adf"),
+            flag("json"),
+        ],
+        usage: "jira transition list <KEY> [--expand <a,b>] [--transition-id <ID>] [--include-unavailable] [--skip-remote-only] [--sort-by-ops-bar] [--adf] [--json]",
+        max_operands: 1,
+        syntax_exit: SYNTAX_EXIT,
+        run: transition::list,
     },
     Command {
         path: &["project", "list"],
