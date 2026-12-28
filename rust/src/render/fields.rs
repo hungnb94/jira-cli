@@ -35,7 +35,14 @@ pub fn shown_text(value: &Value, adf: bool, notes: &mut BTreeSet<String>) -> Str
             .find(|named| !named.is_null())
             .map_or_else(
                 || compact_json(value, adf, notes),
-                |named| shown_text(named, adf, notes),
+                |named| {
+                    let name = shown_text(named, adf, notes);
+                    // A cascading select holds the picked option of the next level in `child`.
+                    match entries.get("child").filter(|child| !child.is_null()) {
+                        Some(child) => format!("{name} > {}", shown_text(child, adf, notes)),
+                        None => name,
+                    }
+                },
             ),
         other => other.to_string(),
     }

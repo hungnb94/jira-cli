@@ -134,6 +134,7 @@ fn a_field_value_is_shown_by_its_name() {
         (json!({"displayName": "An", "key": "k"}), "An"),
         (json!({"name": "High", "id": "2"}), "High"),
         (json!({"value": "Red"}), "Red"),
+        (json!({"value": "EU", "child": {"value": "FR"}}), "EU > FR"),
         (json!({"key": "PROJ"}), "PROJ"),
         (json!({"id": "2"}), "{\"id\":\"2\"}"),
         (json!([{"name": "a"}, "b"]), "a, b"),
