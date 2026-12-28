@@ -99,6 +99,14 @@ pub struct Connection<'a> {
 /// The transport of the logged in account.
 pub fn connect<'a>(ctx: &mut Ctx<'a>) -> Result<Connection<'a>, CliError> {
     let session = session(ctx)?.ok_or_else(not_logged_in)?;
+    connect_session(ctx, session)
+}
+
+/// Like `connect`, for a caller that had to look at the session first.
+pub fn connect_session<'a>(
+    ctx: &Ctx<'a>,
+    session: Session<'a>,
+) -> Result<Connection<'a>, CliError> {
     let token = session.token()?;
     let transport = Transport::new(
         ctx.http,
