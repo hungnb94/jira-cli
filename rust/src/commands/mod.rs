@@ -140,6 +140,24 @@ pub const COMMANDS: &[Command] = &[
         run: issue::create,
     },
     Command {
+        path: &["issue", "edit"],
+        options: &[
+            value("summary"),
+            value("body"),
+            value("body-file"),
+            value("assignee"),
+            value("parent"),
+            value("fields-json"),
+            flag("adf"),
+            flag("json"),
+            flag("dry-run"),
+        ],
+        usage: "jira issue edit <KEY> [--summary <text>] [--body <text> | --body-file <file|->] [--assignee <accountId>] [--parent <KEY|ID>] [--fields-json <file|->] [--adf] [--json] [--dry-run]",
+        max_operands: 1,
+        syntax_exit: SYNTAX_EXIT,
+        run: issue::edit,
+    },
+    Command {
         path: &["transition", "list"],
         options: &[
             value("expand"),

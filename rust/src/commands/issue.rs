@@ -347,3 +347,26 @@ pub fn create(args: &ParsedArgs, ctx: &mut Ctx) -> Result<i32, CliError> {
     }
     Ok(0)
 }
+
+pub fn edit(args: &ParsedArgs, ctx: &mut Ctx) -> Result<i32, CliError> {
+    let issue = issue_key_or_id(operand(args, 0, "<KEY>")?)?;
+    let fields = issue_fields(args, ctx)?;
+    if fields.is_empty() {
+        return Err(CliError::Usage("nothing to change".to_string()));
+    }
+    let path = format!("/rest/api/3/issue/{issue}");
+    let mut request = ApiRequest::write(Method::Put, path, json!({"fields": fields}));
+    // Jira answers with the changed issue, which saves reading it again.
+    if args.has("json") {
+        request = request.with("returnIssue", "true");
+    }
+    let Performed::Sent { response, .. } = perform(args, ctx, &request)? else {
+        return Ok(0);
+    };
+    if args.has("json") {
+        render::json(ctx, &response, args.has("adf"));
+    } else {
+        render::line(ctx, &format!("{issue} updated"));
+    }
+    Ok(0)
+}

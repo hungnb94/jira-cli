@@ -118,3 +118,61 @@ fn issue_create_dry_run_needs_no_login() {
     );
     assert!(result.sent.is_empty());
 }
+
+#[test]
+fn issue_edit_sends_the_changed_fields() {
+    let argv = ["issue", "edit", "proj-1", "--summary", "New"];
+    let result = run(&argv, &[(204, "")]);
+    assert_eq!(
+        (result.code, result.out.as_str(), result.err.as_str()),
+        (0, "PROJ-1 updated\n", "")
+    );
+    assert_eq!(
+        result.requests(),
+        [format!("PUT {API}/rest/api/3/issue/PROJ-1")]
+    );
+    assert_eq!(
+        result.sent[0].body,
+        Some(json!({"fields": {"summary": "New"}}))
+    );
+}
+
+#[test]
+fn a_null_in_fields_json_clears_the_field() {
+    let file = std::env::temp_dir().join(format!("jira-edit-{}.json", std::process::id()));
+    std::fs::write(&file, r#"{"assignee":null}"#).unwrap();
+    let path = file.to_str().unwrap();
+    let argv = ["issue", "edit", "PROJ-1", "--fields-json", path, "--json"];
+    let result = run(&argv, &[(200, CREATED)]);
+    let _ = std::fs::remove_file(&file);
+    assert_eq!(
+        result.requests(),
+        [format!(
+            "PUT {API}/rest/api/3/issue/PROJ-1?returnIssue=true"
+        )]
+    );
+    assert_eq!(
+        result.sent[0].body,
+        Some(json!({"fields": {"assignee": null}}))
+    );
+    assert_eq!(result.json()["key"], "PROJ-7");
+}
+
+#[test]
+fn issue_edit_needs_a_change() {
+    let result = run(&["issue", "edit", "PROJ-1"], &[]);
+    assert_eq!(result.code, 2);
+    assert!(result.sent.is_empty());
+}
+
+#[test]
+fn issue_edit_dry_run_needs_no_login() {
+    let argv = ["issue", "edit", "PROJ-1", "--summary", "New", "--dry-run"];
+    let result = run_logged_out(&argv);
+    assert_eq!(result.code, 0);
+    assert!(
+        result.out.starts_with("PUT /rest/api/3/issue/PROJ-1\n{"),
+        "{}",
+        result.out
+    );
+}
