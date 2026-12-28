@@ -1,3 +1,4 @@
+pub mod adf;
 pub mod api;
 pub mod args;
 pub mod cli_error;
