@@ -10,8 +10,8 @@ use crate::download::{
     DownloadOptions, DownloadResult, DownloadStatus, download_attachments, select_attachments,
 };
 use crate::format::{format_size, js_number};
-use crate::render::json_text;
-use crate::upload::{explain_upload_error, open_upload_files};
+use crate::render::{self, json_text};
+use crate::upload::{UploadFile, explain_upload_error, open_upload_files};
 
 const DEFAULT_MAX_MB: f64 = 200.0;
 
@@ -72,9 +72,21 @@ pub fn list(args: &ParsedArgs, ctx: &mut Ctx) -> Result<i32, CliError> {
     Ok(0)
 }
 
+/// The upload is multipart, so a dry run lists the files instead of a JSON body.
+fn print_upload(ctx: &mut Ctx, key: &str, files: &[UploadFile]) {
+    render::line(ctx, &format!("POST /rest/api/3/issue/{key}/attachments"));
+    for file in files {
+        render::line(ctx, &format!("file: {} ({} bytes)", file.name, file.size));
+    }
+}
+
 pub fn upload(args: &ParsedArgs, ctx: &mut Ctx) -> Result<i32, CliError> {
     let key = issue_key(args)?;
     let files = open_upload_files(args.operands().get(1..).unwrap_or_default())?;
+    if args.has("dry-run") {
+        print_upload(ctx, &key, &files);
+        return Ok(0);
+    }
     let created = with_client(ctx, |client| {
         client
             .upload_attachments(&key, &files)

@@ -644,3 +644,23 @@ fn upload_checks_files_before_the_login() {
         )
     );
 }
+
+#[test]
+fn upload_dry_run_lists_the_files_without_a_login_or_a_request() {
+    let dir = TempDir::new();
+    let files = upload_files(&dir);
+    let http = upload_replying(200, None);
+    let size = |path: &String| fs::metadata(path).unwrap().len();
+    let name = |path: &String| path_text(Path::new(Path::new(path).file_name().unwrap()));
+    let expected = format!(
+        "POST /rest/api/3/issue/PROJ-1/attachments\nfile: {} ({} bytes)\nfile: {} ({} bytes)\n",
+        name(&files[0]),
+        size(&files[0]),
+        name(&files[1]),
+        size(&files[1]),
+    );
+    assert_eq!(
+        run(&dir, &http, &upload_args("proj-1", &files, &["--dry-run"])),
+        outcome(0, &expected, "")
+    );
+}

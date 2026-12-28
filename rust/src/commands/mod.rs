@@ -81,8 +81,8 @@ pub const COMMANDS: &[Command] = &[
     },
     Command {
         path: &["attachment", "upload"],
-        options: &[flag("json")],
-        usage: "jira attachment upload <KEY> <file>... [--json]",
+        options: &[flag("json"), flag("dry-run")],
+        usage: "jira attachment upload <KEY> <file>... [--json] [--dry-run]",
         max_operands: usize::MAX,
         syntax_exit: LEGACY_SYNTAX_EXIT,
         run: attachments::upload,
