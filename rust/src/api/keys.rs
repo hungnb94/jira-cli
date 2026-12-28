@@ -18,8 +18,13 @@ pub fn check_issue_key(key: &str) -> Result<(), String> {
     }
 }
 
+/// Whether `text` is a numeric id.
+fn is_id(text: &str) -> bool {
+    !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit())
+}
+
 pub fn check_attachment_id(id: &str) -> Result<(), String> {
-    if !id.is_empty() && id.bytes().all(|byte| byte.is_ascii_digit()) {
+    if is_id(id) {
         Ok(())
     } else {
         Err(format!("Invalid attachment id: {id}"))
