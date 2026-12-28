@@ -15,8 +15,8 @@ use crate::multipart;
 use crate::redirect::{self, RedirectError};
 use crate::upload::UploadFile;
 
-/// Fields other than `id` keep the raw JSON value so `--json` prints what Node prints, including
-/// `null`, and leaves out what Jira left out.
+/// Fields other than `id` keep the raw JSON value so `--json` passes `null` through and leaves out
+/// what Jira left out.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Attachment {
     #[serde(deserialize_with = "js_string")]

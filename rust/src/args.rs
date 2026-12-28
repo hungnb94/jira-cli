@@ -122,7 +122,7 @@ fn scan(argv: &[String], known: &[&OptionSpec]) -> (Vec<Token>, Vec<String>) {
 }
 
 /// Mirrors Node's `util.parseArgs` in strict mode with positionals allowed, including its error
-/// messages, so both builds reject the same command lines with the same text.
+/// messages.
 pub fn parse(argv: &[String], options: &[OptionSpec]) -> Result<ParsedArgs, ParseError> {
     let known = with_root(options);
     let (tokens, positionals) = scan(argv, &known);
