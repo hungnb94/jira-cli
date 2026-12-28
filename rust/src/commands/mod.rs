@@ -1,6 +1,7 @@
 pub mod attachments;
 pub mod auth;
 pub mod input;
+pub mod project;
 pub mod shared;
 pub mod site;
 pub mod update;
@@ -80,6 +81,21 @@ pub const COMMANDS: &[Command] = &[
         max_operands: usize::MAX,
         syntax_exit: LEGACY_SYNTAX_EXIT,
         run: attachments::upload,
+    },
+    Command {
+        path: &["project", "list"],
+        options: &[
+            value("search"),
+            value("action"),
+            value("start-at"),
+            value("limit"),
+            flag("issue-types"),
+            flag("json"),
+        ],
+        usage: "jira project list [--search <text>] [--action view|browse|edit|create] [--start-at <n>] [--limit <n>] [--issue-types] [--json]",
+        max_operands: 0,
+        syntax_exit: SYNTAX_EXIT,
+        run: project::list,
     },
     Command {
         path: &["user", "search"],
