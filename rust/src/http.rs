@@ -1,4 +1,6 @@
+use std::cell::OnceCell;
 use std::io;
+use std::time::Duration;
 
 use ureq::{Agent, SendBody};
 
@@ -73,20 +75,37 @@ pub fn basic_authorization(email: &str, token: &str) -> String {
     format!("Basic {encoded}")
 }
 
+const JSON: &str = "application/json";
+const RESOLVE_TIMEOUT: Duration = Duration::from_secs(10);
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
+const RESPONSE_TIMEOUT: Duration = Duration::from_secs(30);
+const IDLE_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// The agent is built on first use, so a command without a request never sets up TLS.
+#[derive(Default)]
 pub struct UreqHttp {
-    agent: Agent,
+    agent: OnceCell<Agent>,
 }
 
-impl Default for UreqHttp {
-    fn default() -> Self {
-        let agent = Agent::config_builder()
-            .https_only(true)
-            .max_redirects(0)
-            .http_status_as_error(false)
-            .build()
-            .into();
-        Self { agent }
-    }
+/// No timeout covers a whole exchange or body, so a large file is only cut when it stalls.
+fn new_agent() -> Agent {
+    Agent::config_builder()
+        .https_only(true)
+        .max_redirects(0)
+        .http_status_as_error(false)
+        .timeout_resolve(Some(RESOLVE_TIMEOUT))
+        .timeout_connect(Some(CONNECT_TIMEOUT))
+        .timeout_recv_response(Some(RESPONSE_TIMEOUT))
+        .timeout_per_read(Some(IDLE_TIMEOUT))
+        .timeout_per_write(Some(IDLE_TIMEOUT))
+        .build()
+        .into()
+}
+
+/// `None` lets ureq ask for gzip and unpack it. Files are asked for as they are, so the bytes on
+/// disk and the size limit apply to the same thing.
+fn accept_encoding(accept: &str) -> Option<&'static str> {
+    (accept != JSON).then_some("identity")
 }
 
 /// Signed media URLs carry credentials in the query, so messages only show origin and path.
@@ -128,16 +147,20 @@ impl Http for UreqHttp {
             .method(request.method)
             .uri(request.url)
             .header("Accept", request.accept);
+        if let Some(encoding) = accept_encoding(request.accept) {
+            builder = builder.header("Accept-Encoding", encoding);
+        }
         if let Some((email, token)) = request.basic {
             builder = builder.header("Authorization", basic_authorization(email, token));
         }
         for (name, value) in request.headers {
             builder = builder.header(*name, *value);
         }
+        let agent = self.agent.get_or_init(new_agent);
         let response = match request.body {
             None => {
                 let built = builder.body(()).map_err(|error| failed(error.into()))?;
-                self.agent.run(built)
+                agent.run(built)
             }
             Some(body) => {
                 // An explicit Content-Length keeps ureq from switching to chunked encoding.
@@ -145,7 +168,7 @@ impl Http for UreqHttp {
                     .header("Content-Length", body.len.to_string())
                     .body(SendBody::from_owned_reader(body.reader))
                     .map_err(|error| failed(error.into()))?;
-                self.agent.run(built)
+                agent.run(built)
             }
         }
         .map_err(failed)?;
@@ -225,6 +248,35 @@ mod tests {
         ] {
             assert_eq!(kind_of(&error), kind, "{error}");
         }
+    }
+
+    #[test]
+    fn only_json_requests_may_be_compressed() {
+        assert_eq!(accept_encoding("application/json"), None);
+        assert_eq!(accept_encoding("*/*"), Some("identity"));
+    }
+
+    #[test]
+    fn the_agent_limits_each_phase_but_not_the_whole_exchange() {
+        let agent = new_agent();
+        let config = agent.config();
+        let timeouts = config.timeouts();
+        assert_eq!(timeouts.resolve, Some(RESOLVE_TIMEOUT));
+        assert_eq!(timeouts.connect, Some(CONNECT_TIMEOUT));
+        assert_eq!(timeouts.recv_response, Some(RESPONSE_TIMEOUT));
+        assert_eq!(config.timeout_per_read(), Some(IDLE_TIMEOUT));
+        assert_eq!(config.timeout_per_write(), Some(IDLE_TIMEOUT));
+        assert_eq!(
+            (timeouts.global, timeouts.per_call),
+            (None, None),
+            "a large download must not be cut off"
+        );
+        assert_eq!((timeouts.send_body, timeouts.recv_body), (None, None));
+    }
+
+    #[test]
+    fn a_client_that_sends_nothing_builds_no_agent() {
+        assert!(UreqHttp::default().agent.get().is_none());
     }
 
     #[test]
