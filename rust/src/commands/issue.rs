@@ -83,15 +83,13 @@ pub fn get(args: &ParsedArgs, ctx: &mut Ctx) -> Result<i32, CliError> {
 }
 
 /// The field names as they were asked for, then whatever else Jira returned.
-fn field_order<'a>(args: &'a ParsedArgs, fields: &'a Value) -> Vec<&'a str> {
+fn field_order<'a>(asked: &'a str, fields: &'a Value) -> Vec<&'a str> {
     let returned = fields.as_object();
-    let asked = args.value("fields").unwrap_or(GET_FIELDS).split(',');
+    let others = returned
+        .into_iter()
+        .flat_map(|map| map.keys().map(String::as_str));
     let mut names: Vec<&str> = Vec::new();
-    for name in asked.chain(
-        returned
-            .into_iter()
-            .flat_map(|map| map.keys().map(String::as_str)),
-    ) {
+    for name in asked.split(',').chain(others) {
         if returned.is_some_and(|map| map.contains_key(name)) && !names.contains(&name) {
             names.push(name);
         }
@@ -107,7 +105,7 @@ fn print_issue(args: &ParsedArgs, ctx: &mut Ctx, found: &Value, issue: &str, sit
     let summary = fields["summary"].as_str().unwrap_or_default();
     render::line(ctx, format!("{key} {summary}").trim_end());
     render::line(ctx, &format!("url: https://{site}/browse/{key}"));
-    for name in field_order(args, fields) {
+    for name in field_order(args.value("fields").unwrap_or(GET_FIELDS), fields) {
         if !OWN_SECTION.contains(&name) {
             let value = shown_text(&fields[name], adf, &mut notes);
             render::line(ctx, &format!("{name}: {}", cell(&value)));
