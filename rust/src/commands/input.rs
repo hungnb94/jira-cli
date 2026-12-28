@@ -1,7 +1,6 @@
 //! Reads what the user hands a command: flag values, files and stdin.
 
 use std::fs;
-use std::io::Read;
 use std::ops::RangeInclusive;
 
 use serde_json::{Map, Value, json};
