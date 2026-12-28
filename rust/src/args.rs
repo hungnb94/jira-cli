@@ -7,6 +7,7 @@ pub enum Kind {
     Boolean,
 }
 
+#[derive(Clone, Copy)]
 pub struct OptionSpec {
     pub name: &'static str,
     pub short: Option<char>,
