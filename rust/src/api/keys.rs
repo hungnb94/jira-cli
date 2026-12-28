@@ -30,3 +30,13 @@ pub fn check_attachment_id(id: &str) -> Result<(), String> {
         Err(format!("Invalid attachment id: {id}"))
     }
 }
+
+/// A numeric id, or a key, which is written in capitals.
+pub fn issue_key_or_id(text: &str) -> Result<String, String> {
+    if is_id(text) {
+        return Ok(text.to_string());
+    }
+    let key = text.to_uppercase();
+    check_issue_key(&key)?;
+    Ok(key)
+}

@@ -1,6 +1,7 @@
 pub mod attachments;
 pub mod auth;
 pub mod input;
+pub mod issue;
 pub mod project;
 pub mod shared;
 pub mod site;
@@ -81,6 +82,23 @@ pub const COMMANDS: &[Command] = &[
         max_operands: usize::MAX,
         syntax_exit: LEGACY_SYNTAX_EXIT,
         run: attachments::upload,
+    },
+    Command {
+        path: &["issue", "get"],
+        options: &[
+            value("fields"),
+            value("expand"),
+            value("properties"),
+            flag("fields-by-keys"),
+            flag("fail-fast"),
+            flag("update-history"),
+            flag("adf"),
+            flag("json"),
+        ],
+        usage: "jira issue get <KEY|ID> [--fields <a,b>] [--expand <a,b>] [--properties <a,b>] [--fields-by-keys] [--fail-fast] [--update-history] [--adf] [--json]",
+        max_operands: 1,
+        syntax_exit: SYNTAX_EXIT,
+        run: issue::get,
     },
     Command {
         path: &["project", "list"],

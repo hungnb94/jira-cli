@@ -1,0 +1,125 @@
+use std::collections::BTreeSet;
+
+use serde_json::Value;
+
+use super::input::operand;
+use super::shared::{Connection, connect};
+use crate::api::keys::issue_key_or_id;
+use crate::api::request::ApiRequest;
+use crate::args::ParsedArgs;
+use crate::cli_error::CliError;
+use crate::ctx::Ctx;
+use crate::render::fields::{compact_json, shown_text};
+use crate::render::{self, cell};
+
+/// What `issue get` asks for without `--fields`.
+const GET_FIELDS: &str = "summary,description,status,issuetype,priority,labels,components,assignee,reporter,created,updated,resolution,project";
+/// Fields that do not print as a `name: value` line.
+const OWN_SECTION: [&str; 3] = ["summary", "description", "comment"];
+/// Parts of an issue that the text output shows in its own way or has no use for.
+const ISSUE_KEYS: [&str; 5] = ["expand", "id", "key", "self", "fields"];
+
+fn get_request(args: &ParsedArgs, issue: &str) -> ApiRequest {
+    let mut request = ApiRequest::get(format!("/rest/api/3/issue/{issue}"))
+        .with("fields", args.value("fields").unwrap_or(GET_FIELDS));
+    for (option, parameter) in [("expand", "expand"), ("properties", "properties")] {
+        if let Some(value) = args.value(option) {
+            request = request.with(parameter, value);
+        }
+    }
+    for (option, parameter) in [
+        ("fields-by-keys", "fieldsByKeys"),
+        ("fail-fast", "failFast"),
+        ("update-history", "updateHistory"),
+    ] {
+        if args.has(option) {
+            request = request.with(parameter, "true");
+        }
+    }
+    request
+}
+
+pub fn get(args: &ParsedArgs, ctx: &mut Ctx) -> Result<i32, CliError> {
+    let issue = issue_key_or_id(operand(args, 0, "<KEY|ID>")?)?;
+    let request = get_request(args, &issue);
+    let Connection { transport, site } = connect(ctx)?;
+    let found = transport.get_json(&request)?;
+    if args.has("json") {
+        render::json(ctx, &found, args.has("adf"));
+    } else {
+        print_issue(args, ctx, &found, &issue, &site);
+    }
+    Ok(0)
+}
+
+/// The field names as they were asked for, then whatever else Jira returned.
+fn field_order<'a>(args: &'a ParsedArgs, fields: &'a Value) -> Vec<&'a str> {
+    let returned = fields.as_object();
+    let asked = args.value("fields").unwrap_or(GET_FIELDS).split(',');
+    let mut names: Vec<&str> = Vec::new();
+    for name in asked.chain(
+        returned
+            .into_iter()
+            .flat_map(|map| map.keys().map(String::as_str)),
+    ) {
+        if returned.is_some_and(|map| map.contains_key(name)) && !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    names
+}
+
+fn print_issue(args: &ParsedArgs, ctx: &mut Ctx, found: &Value, issue: &str, site: &str) {
+    let adf = args.has("adf");
+    let mut notes = BTreeSet::new();
+    let fields = &found["fields"];
+    let key = found["key"].as_str().unwrap_or(issue);
+    let summary = fields["summary"].as_str().unwrap_or_default();
+    render::line(ctx, format!("{key} {summary}").trim_end());
+    render::line(ctx, &format!("url: https://{site}/browse/{key}"));
+    for name in field_order(args, fields) {
+        if !OWN_SECTION.contains(&name) {
+            let value = shown_text(&fields[name], adf, &mut notes);
+            render::line(ctx, &format!("{name}: {}", cell(&value)));
+        }
+    }
+    if !fields["description"].is_null() {
+        render::line(ctx, "");
+        let description = shown_text(&fields["description"], adf, &mut notes);
+        render::text(ctx, &description);
+    }
+    if fields["comment"].is_object() {
+        print_comments(ctx, &fields["comment"], adf, &mut notes);
+    }
+    for (name, value) in found.as_object().into_iter().flatten() {
+        if !ISSUE_KEYS.contains(&name.as_str()) {
+            let value = compact_json(value, adf, &mut notes);
+            render::line(ctx, &format!("{name}: {value}"));
+        }
+    }
+    render::warn_notes(ctx, &notes);
+}
+
+fn print_comments(ctx: &mut Ctx, page: &Value, adf: bool, notes: &mut BTreeSet<String>) {
+    let comments = page["comments"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    let total = page["total"].as_u64().unwrap_or(comments.len() as u64);
+    render::line(ctx, "");
+    render::line(ctx, &format!("comments ({}/{total}):", comments.len()));
+    for comment in comments {
+        let text = |value: &Value| value.as_str().unwrap_or_default().to_string();
+        render::line(
+            ctx,
+            &format!(
+                "{} {} {}",
+                text(&comment["id"]),
+                text(&comment["author"]["displayName"]),
+                text(&comment["created"])
+            ),
+        );
+        let body = shown_text(&comment["body"], adf, notes);
+        render::text(ctx, &body);
+    }
+}
