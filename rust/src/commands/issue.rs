@@ -1,12 +1,14 @@
 use std::collections::BTreeSet;
 use std::thread;
 
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
-use super::input::{limit, operand};
-use super::shared::{Connection, connect, connect_session, not_logged_in, session};
-use crate::api::keys::IssueRef;
-use crate::api::request::{ApiRequest, encode_uri_component};
+use super::input::{body, json_object, limit, operand, required};
+use super::shared::{
+    Connection, Performed, connect, connect_session, not_logged_in, perform, session,
+};
+use crate::api::keys::{IssueRef, check_transition_id, issue_key_or_id};
+use crate::api::request::{ApiRequest, Method, encode_uri_component};
 use crate::api::site::cloud_id;
 use crate::api::transport::Transport;
 use crate::args::ParsedArgs;
@@ -258,6 +260,90 @@ pub fn search(args: &ParsedArgs, ctx: &mut Ctx) -> Result<i32, CliError> {
             render::line(ctx, &format!("total: {total}"));
         }
         print_page(args, ctx, &page);
+    }
+    Ok(0)
+}
+
+/// A flag and `--fields-json` must not both set a field: neither may silently win.
+fn set_field(
+    fields: &mut Map<String, Value>,
+    name: &str,
+    option: &str,
+    value: Value,
+) -> Result<(), CliError> {
+    match fields.insert(name.to_string(), value) {
+        Some(_) => Err(CliError::Usage(format!(
+            "--{option} and --fields-json both set {name}"
+        ))),
+        None => Ok(()),
+    }
+}
+
+/// An issue as a request body names it.
+fn issue_object(text: &str) -> Result<Value, String> {
+    let issue = issue_key_or_id(text)?;
+    let by_id = issue.bytes().all(|byte| byte.is_ascii_digit());
+    let name = if by_id { "id" } else { "key" };
+    Ok(json!({name: issue}))
+}
+
+/// The fields of `--fields-json` and of the flags that `create` and `edit` share.
+fn issue_fields(args: &ParsedArgs, ctx: &mut Ctx) -> Result<Map<String, Value>, CliError> {
+    let mut fields = json_object(args, ctx, "fields-json")?.unwrap_or_default();
+    if let Some(summary) = args.value("summary") {
+        set_field(&mut fields, "summary", "summary", summary.into())?;
+    }
+    if let Some(account) = args.value("assignee") {
+        let assignee = json!({"accountId": account});
+        set_field(&mut fields, "assignee", "assignee", assignee)?;
+    }
+    if let Some(parent) = args.value("parent") {
+        set_field(&mut fields, "parent", "parent", issue_object(parent)?)?;
+    }
+    if let Some(description) = body(args, ctx)? {
+        let option = if args.has("body") {
+            "body"
+        } else {
+            "body-file"
+        };
+        set_field(&mut fields, "description", option, description)?;
+    }
+    Ok(fields)
+}
+
+pub fn create(args: &ParsedArgs, ctx: &mut Ctx) -> Result<i32, CliError> {
+    let project = required(args, "project")?;
+    let issue_type = required(args, "type")?;
+    required(args, "summary")?;
+    let transition = args.value("transition");
+    if let Some(id) = transition {
+        // There is no key to list the transitions of yet.
+        check_transition_id(id, "<KEY>")?;
+    }
+    let mut fields = issue_fields(args, ctx)?;
+    let by_id = project.bytes().all(|byte| byte.is_ascii_digit());
+    let name = if by_id { "id" } else { "key" };
+    set_field(&mut fields, "project", "project", json!({name: project}))?;
+    let issue_type = json!({"name": issue_type});
+    set_field(&mut fields, "issuetype", "type", issue_type)?;
+    let mut issue = json!({"fields": fields});
+    if let Some(id) = transition {
+        issue["transition"] = json!({"id": id});
+    }
+    let request = ApiRequest::write(Method::Post, "/rest/api/3/issue", issue);
+    let Performed::Sent { mut response, site } = perform(args, ctx, &request)? else {
+        return Ok(0);
+    };
+    let key = response["key"]
+        .as_str()
+        .ok_or_else(|| CliError::Failed("Jira returned no key".to_string()))?
+        .to_string();
+    let url = format!("https://{site}/browse/{key}");
+    if args.has("json") {
+        response["url"] = url.into();
+        render::json(ctx, &response, args.has("adf"));
+    } else {
+        render::row(ctx, &[key, url]);
     }
     Ok(0)
 }
