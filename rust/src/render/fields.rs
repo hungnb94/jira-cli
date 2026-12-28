@@ -26,21 +26,21 @@ pub fn shown_text(value: &Value, adf: bool, notes: &mut BTreeSet<String>) -> Str
             notes.extend(markdown.notes);
             markdown.text
         }
-        Value::Object(entries) => NAME_KEYS
+        Value::Object(entries) => match NAME_KEYS
             .iter()
             .filter_map(|key| entries.get(*key))
             .find(|named| !named.is_null())
-            .map_or_else(
-                || compact_json(value, adf, notes),
-                |named| {
-                    let name = shown_text(named, adf, notes);
-                    // A cascading select holds the picked option of the next level in `child`.
-                    match entries.get("child").filter(|child| !child.is_null()) {
-                        Some(child) => format!("{name} > {}", shown_text(child, adf, notes)),
-                        None => name,
-                    }
-                },
-            ),
+        {
+            Some(named) => {
+                let name = shown_text(named, adf, notes);
+                // A cascading select holds the picked option of the next level in `child`.
+                match entries.get("child").filter(|child| !child.is_null()) {
+                    Some(child) => format!("{name} > {}", shown_text(child, adf, notes)),
+                    None => name,
+                }
+            }
+            None => compact_json(value, adf, notes),
+        },
         other => other.to_string(),
     }
 }
