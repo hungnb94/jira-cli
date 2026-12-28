@@ -2,7 +2,7 @@
 name = "jira"
 version = "1.0.0"
 edition = "2024"
-description = "Download and upload Jira Cloud attachments with the API token kept in the OS credential store"
+description = "Read, search and change Jira Cloud tickets and attachments, with the API token kept in the OS credential store"
 license = "MIT"
 publish = false
 
