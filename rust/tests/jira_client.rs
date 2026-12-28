@@ -5,10 +5,10 @@ use std::io::{self, Read};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use jira::api::attachments::{Attachment, AttachmentClient};
+use jira::api::error::{RequestError, read_error_detail};
+use jira::api::keys::{check_attachment_id, check_issue_key};
 use jira::ctx::{Http, RawResponse, Request};
-use jira::jira_client::{
-    Attachment, JiraClient, RequestError, check_attachment_id, check_issue_key, read_error_detail,
-};
 use jira::upload::UploadFile;
 
 const API: &str = "https://acme.atlassian.net";
@@ -120,8 +120,8 @@ impl Http for FakeHttp {
     }
 }
 
-fn client(http: &FakeHttp) -> JiraClient<'_> {
-    JiraClient::new(http, &format!("{API}/"), "me@x.io", "SECRET").unwrap()
+fn client(http: &FakeHttp) -> AttachmentClient<'_> {
+    AttachmentClient::new(http, &format!("{API}/"), "me@x.io", "SECRET").unwrap()
 }
 
 fn content(id: &str) -> String {
@@ -343,11 +343,11 @@ fn transport_errors_pass_through() {
 fn refuses_plain_http_and_hosts_outside_the_allowlist_for_the_api_base() {
     let http = FakeHttp::default();
     assert_eq!(
-        JiraClient::new(&http, "http://your-site.atlassian.net", "a", "b").err(),
+        AttachmentClient::new(&http, "http://your-site.atlassian.net", "a", "b").err(),
         Some("Refusing non-HTTPS URL: http://your-site.atlassian.net".to_string())
     );
     assert_eq!(
-        JiraClient::new(&http, "https://evil.example.com", "a", "b").err(),
+        AttachmentClient::new(&http, "https://evil.example.com", "a", "b").err(),
         Some("Refusing host outside allowlist: evil.example.com".to_string())
     );
 }

@@ -4,10 +4,10 @@ use std::io::{Cursor, Read};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use jira::api::attachments::Attachment;
 use jira::download::{
     AttachmentSource, DownloadOptions, DownloadStatus, download_attachments, select_attachments,
 };
-use jira::jira_client::Attachment;
 use serde_json::json;
 
 struct FakeSource {

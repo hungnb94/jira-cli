@@ -2,7 +2,7 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-use crate::jira_client::RequestError;
+use crate::api::error::RequestError;
 
 pub const MAX_FILES_PER_REQUEST: usize = 60;
 

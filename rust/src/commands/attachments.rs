@@ -1,13 +1,14 @@
 use std::path::PathBuf;
 
 use super::shared::{Session, fail, printable, session};
+use crate::api::attachments::{Attachment, AttachmentClient};
+use crate::api::keys::check_issue_key;
 use crate::args::ParsedArgs;
 use crate::ctx::Ctx;
 use crate::download::{
     DownloadOptions, DownloadResult, DownloadStatus, download_attachments, select_attachments,
 };
 use crate::format::{format_size, js_number};
-use crate::jira_client::{Attachment, JiraClient, check_issue_key};
 use crate::upload::{explain_upload_error, open_upload_files};
 
 const DEFAULT_MAX_MB: f64 = 200.0;
@@ -26,13 +27,13 @@ fn issue_key(args: &ParsedArgs) -> Result<String, String> {
 
 fn with_client<T>(
     ctx: &Ctx,
-    work: impl FnOnce(&JiraClient) -> Result<T, String>,
+    work: impl FnOnce(&AttachmentClient) -> Result<T, String>,
 ) -> Result<T, String> {
     let Session { config, store } = session(ctx)?.ok_or(NOT_LOGGED_IN)?;
     let token = store
         .read(&config.email)
         .map_err(|error| error.to_string())?;
-    let client = JiraClient::new(ctx.http, &config.api_base, &config.email, &token)?;
+    let client = AttachmentClient::new(ctx.http, &config.api_base, &config.email, &token)?;
     work(&client)
 }
 

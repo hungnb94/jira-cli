@@ -2,7 +2,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use jira::jira_client::{HttpError, RequestError};
+use jira::api::error::{HttpError, RequestError};
 use jira::upload::{MAX_FILES_PER_REQUEST, explain_upload_error, open_upload_files};
 
 struct TempDir(PathBuf);

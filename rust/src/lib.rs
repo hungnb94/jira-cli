@@ -1,3 +1,4 @@
+pub mod api;
 pub mod args;
 pub mod commands;
 pub mod config;
@@ -7,7 +8,6 @@ pub mod download;
 pub mod format;
 pub mod hidden_input;
 pub mod http;
-pub mod jira_client;
 pub mod multipart;
 pub mod redirect;
 pub mod safe_name;
