@@ -23,6 +23,14 @@ fn usage(message: &str) -> CliError {
     CliError::Usage(message.to_string())
 }
 
+/// The operand at `index`, which `name` calls it in the usage.
+pub fn operand<'a>(args: &'a ParsedArgs, index: usize, name: &str) -> Result<&'a str, CliError> {
+    args.operands()
+        .get(index)
+        .map(String::as_str)
+        .ok_or_else(|| usage(&format!("Missing {name}")))
+}
+
 /// The content of a file, or of stdin for `-`.
 fn source(args: &ParsedArgs, ctx: &mut Ctx, path: &str) -> Result<String, CliError> {
     if path != "-" {
