@@ -49,18 +49,43 @@ latest_tag() {
   fi | awk 'tolower($1) == "location:" { sub(/\r$/, "", $2); n = split($2, p, "/"); print p[n] }' | tail -n 1
 }
 
-skill_name=jira-attachments
+skill_name=jira
+old_skill_name=jira-attachments
 skill_command="npx skills add hungnb94/jira-cli --skill $skill_name"
 
 install_skill() {
   [ -n "$tag" ] || { say "could not resolve the release tag; install the skill with: $skill_command"; return 0; }
-  skill_dir=${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills/$skill_name
-  url="https://raw.githubusercontent.com/hungnb94/jira-cli/$tag/skills/$skill_name/SKILL.md"
-  if fetch "$url" "$tmp/SKILL.md" && mkdir -p "$skill_dir" && cp "$tmp/SKILL.md" "$skill_dir/SKILL.md"; then
-    say "installed the $skill_name skill to $skill_dir/SKILL.md"
+  skills=${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills
+  url="https://raw.githubusercontent.com/hungnb94/jira-cli/$tag/skills/$skill_name"
+  if fetch_skill && mkdir -p "$skills/$skill_name" && cp "$tmp/skill/"*.md "$skills/$skill_name/"; then
+    say "installed the $skill_name skill to $skills/$skill_name"
+    remove_old_skill
   else
     say "could not install the skill from $url; install it with: $skill_command"
   fi
+}
+
+# Every file is downloaded before one is copied, so a failed download leaves no half skill.
+fetch_skill() {
+  mkdir "$tmp/skill" || return 1
+  for file in SKILL.md reading.md writing.md; do
+    fetch "$url/$file" "$tmp/skill/$file" || return 1
+  done
+}
+
+# No trailing slash: of a symlinked skill only the link goes.
+remove_old_skill() {
+  old_skill=$skills/$old_skill_name
+  if [ -e "$old_skill" ] || [ -L "$old_skill" ]; then
+    rm -rf "$old_skill"
+    say "removed the old $old_skill_name skill from $old_skill"
+  fi
+}
+
+hint_old_binary() {
+  old=$dir/jat
+  [ -e "$old" ] || old=$(command -v jat) || return 0
+  say "the old jat binary is still at $old; remove it with: rm \"$old\""
 }
 
 ask_skill() {
@@ -120,6 +145,7 @@ main() {
     *) say "$dir is not on your PATH; add it with: export PATH=\"$dir:\$PATH\"" ;;
   esac
   ask_skill
+  hint_old_binary
 }
 
 main "$@"

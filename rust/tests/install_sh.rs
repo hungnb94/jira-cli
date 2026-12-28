@@ -36,7 +36,8 @@ const TOOLS: [&str; 16] = [
     "gzip",
     "tail",
 ];
-const SKILL_BODY: &str = "---\nname: jira-attachments\n---\n";
+const SKILL_BODY: &str = "---\nname: jira\n---\n";
+const SKILL_FILES: [&str; 3] = ["SKILL.md", "reading.md", "writing.md"];
 
 static COUNTER: AtomicUsize = AtomicUsize::new(0);
 
@@ -90,7 +91,9 @@ fn fixtures(dir: &Path, version: &str, corrupt_sums: bool, empty_sums: bool) {
         sums.push_str(&format!("{hex}  {name}\n"));
     }
     fs::write(dir.join("SHA256SUMS"), if empty_sums { "" } else { &sums }).unwrap();
-    fs::write(dir.join("SKILL.md"), SKILL_BODY).unwrap();
+    for file in SKILL_FILES {
+        fs::write(dir.join(file), SKILL_BODY).unwrap();
+    }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -110,6 +113,7 @@ struct Opts<'a> {
     downloader: Option<Downloader>,
     fail_copy: bool,
     tty_file: Option<PathBuf>,
+    missing_file: Option<&'a str>,
 }
 
 impl Default for Opts<'_> {
@@ -124,6 +128,7 @@ impl Default for Opts<'_> {
             downloader: None,
             fail_copy: false,
             tty_file: None,
+            missing_file: None,
         }
     }
 }
@@ -143,6 +148,9 @@ fn run(os: &str, cpu: &str, opts: Opts) -> Run {
     fs::create_dir(&bin).unwrap();
     let files = root.join("files");
     fixtures(&files, opts.version, opts.corrupt, opts.empty_sums);
+    if let Some(file) = opts.missing_file {
+        fs::remove_file(files.join(file)).unwrap();
+    }
     let log = root.join("urls.log");
     executable(
         &bin.join("uname"),
@@ -266,10 +274,7 @@ fn version(path: &Path) -> String {
 }
 
 fn skill_path(r: &Run) -> PathBuf {
-    r.claude_dir
-        .join("skills")
-        .join("jira-attachments")
-        .join("SKILL.md")
+    r.claude_dir.join("skills").join("jira").join("SKILL.md")
 }
 
 fn tty_answering(answer: &str) -> PathBuf {
@@ -511,7 +516,7 @@ fn jira_install_skill_1_installs_the_skill_for_the_installed_tag_without_asking(
     assert_eq!(fs::read_to_string(skill_path(&r)).unwrap(), SKILL_BODY);
     assert!(
         r.urls
-            .contains(&format!("{RAW}/1.2.3/skills/jira-attachments/SKILL.md")),
+            .contains(&format!("{RAW}/1.2.3/skills/jira/SKILL.md")),
         "{:?}",
         r.urls
     );
@@ -535,7 +540,7 @@ fn jira_install_skill_1_uses_the_pinned_jira_version_as_the_tag() {
     assert_eq!(r.status, Some(0), "{}", r.out);
     assert!(
         r.urls
-            .contains(&format!("{RAW}/0.5.4/skills/jira-attachments/SKILL.md")),
+            .contains(&format!("{RAW}/0.5.4/skills/jira/SKILL.md")),
         "{:?}",
         r.urls
     );
@@ -580,7 +585,7 @@ fn a_tty_answer_y_installs_the_skill() {
     assert_eq!(r.status, Some(0), "{}", r.out);
     assert!(
         r.out
-            .contains("Cài agent skill jira-attachments cho Claude Code? [y/N]")
+            .contains("Cài agent skill jira cho Claude Code? [y/N]")
     );
     assert_eq!(fs::read_to_string(skill_path(&r)).unwrap(), SKILL_BODY);
 }
@@ -599,7 +604,7 @@ fn a_tty_answer_n_skips_the_skill_and_prints_the_npx_command() {
     assert!(r.out.contains("[y/N]"));
     assert!(
         r.out
-            .contains("npx skills add hungnb94/jira-cli --skill jira-attachments"),
+            .contains("npx skills add hungnb94/jira-cli --skill jira"),
         "{}",
         r.out
     );
@@ -653,9 +658,98 @@ fn the_skill_and_the_binary_come_from_the_same_tag_resolved_once() {
     );
     assert!(
         r.urls
-            .contains(&format!("{RAW}/4.5.6/skills/jira-attachments/SKILL.md")),
+            .contains(&format!("{RAW}/4.5.6/skills/jira/SKILL.md")),
         "{:?}",
         r.urls
     );
     assert_eq!(version(&r.dir.join("jira")), "jira 4.5.6");
+}
+
+/// A Claude directory that still holds the skill of `jat`.
+fn claude_with_old_skill() -> PathBuf {
+    let claude = temp_dir("install-claude");
+    let old = claude.join("skills").join("jira-attachments");
+    fs::create_dir_all(&old).unwrap();
+    fs::write(old.join("SKILL.md"), "old").unwrap();
+    claude
+}
+
+fn install_over(claude: &Path, skill: &str, missing_file: Option<&str>) -> Run {
+    let r = run(
+        "Linux",
+        "x86_64",
+        Opts {
+            env: vec![
+                ("JIRA_INSTALL_SKILL", skill.into()),
+                ("CLAUDE_CONFIG_DIR", claude.display().to_string()),
+            ],
+            missing_file,
+            ..Opts::default()
+        },
+    );
+    assert_eq!(r.status, Some(0), "{}", r.out);
+    r
+}
+
+#[test]
+fn installing_the_skill_adds_every_file_and_removes_the_old_skill() {
+    let claude = claude_with_old_skill();
+    install_over(&claude, "1", None);
+    for file in SKILL_FILES {
+        let installed = claude.join("skills/jira").join(file);
+        assert_eq!(fs::read_to_string(installed).unwrap(), SKILL_BODY, "{file}");
+    }
+    assert!(!claude.join("skills/jira-attachments").exists());
+}
+
+#[test]
+fn the_old_skill_stays_when_the_new_one_is_not_installed() {
+    for (skill, missing_file) in [("0", None), ("1", Some("writing.md"))] {
+        let claude = claude_with_old_skill();
+        install_over(&claude, skill, missing_file);
+        assert!(claude.join("skills/jira-attachments/SKILL.md").exists());
+        assert!(!claude.join("skills/jira").exists());
+    }
+}
+
+#[test]
+fn a_symlinked_old_skill_loses_only_the_link() {
+    let claude = temp_dir("install-claude");
+    let target = temp_dir("install-skill-target");
+    fs::write(target.join("SKILL.md"), "old").unwrap();
+    fs::create_dir_all(claude.join("skills")).unwrap();
+    let link = claude.join("skills/jira-attachments");
+    symlink(&target, &link).unwrap();
+    install_over(&claude, "1", None);
+    assert!(fs::symlink_metadata(&link).is_err());
+    assert!(target.join("SKILL.md").exists());
+}
+
+#[test]
+fn an_old_jat_binary_is_pointed_out_and_left_alone() {
+    let home = temp_dir("install-home");
+    let bin = home.join(".local/bin");
+    fs::create_dir_all(&bin).unwrap();
+    executable(&bin.join("jat"), "#!/bin/sh\n");
+    let r = run(
+        "Linux",
+        "x86_64",
+        Opts {
+            home: Some(home),
+            ..Opts::default()
+        },
+    );
+    let jat = bin.join("jat");
+    let hint = format!(
+        "the old jat binary is still at {0}; remove it with: rm \"{0}\"",
+        jat.display()
+    );
+    assert!(r.out.contains(&hint), "{}", r.out);
+    assert!(jat.exists());
+}
+
+#[test]
+fn nothing_is_said_about_jat_when_there_is_none() {
+    let r = run("Linux", "x86_64", Opts::default());
+    assert!(!r.out.contains("old jat binary"), "{}", r.out);
 }
