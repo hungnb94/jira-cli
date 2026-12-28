@@ -556,9 +556,20 @@ impl Writer {
         rendered
     }
 
+    /// Marks on a block, such as alignment, have no Markdown form.
+    fn note_marks(&mut self, node: &Value) {
+        for mark in node["marks"].as_array().into_iter().flatten() {
+            self.note(kind(mark));
+        }
+    }
+
     /// `other_marker` picks the second list marker.
     fn block(&mut self, node: &Value, other_marker: bool) -> String {
         let name = kind(node);
+        // The marks of these are read with the inline content.
+        if !is_inline(node) && !matches!(name, "media" | "blockCard" | "embedCard") {
+            self.note_marks(node);
+        }
         match name {
             "paragraph" | "caption" => self.inline(children(node), Place::Block),
             "heading" => self.heading(node),
@@ -700,7 +711,10 @@ impl Writer {
         let blocks: Vec<String> = children(cell)
             .iter()
             .map(|block| match kind(block) {
-                "paragraph" => self.inline(children(block), Place::Cell),
+                "paragraph" => {
+                    self.note_marks(block);
+                    self.inline(children(block), Place::Cell)
+                }
                 _ => self.block(block, false),
             })
             .filter(|block| !block.is_empty())
@@ -716,7 +730,7 @@ impl Writer {
         let has_header = rows
             .first()
             .is_some_and(|row| children(row).iter().all(|cell| kind(cell) == "tableHeader"));
-        if !is_plain_table(rows) {
+        if node["attrs"]["isNumberColumnEnabled"] == true || !is_plain_table(rows) {
             self.note("table");
         }
         let width = rows
@@ -762,9 +776,11 @@ fn is_plain_table(rows: &[Value]) -> bool {
                 let spans = ["colspan", "rowspan"]
                     .iter()
                     .any(|name| cell["attrs"][*name].as_u64().is_some_and(|span| span > 1));
+                let colored = !attr(cell, "background").is_empty();
                 let content = children(cell);
                 kind(cell) == expected
                     && !spans
+                    && !colored
                     && content.len() <= 1
                     && content.iter().all(|block| kind(block) == "paragraph")
             })

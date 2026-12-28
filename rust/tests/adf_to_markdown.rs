@@ -232,3 +232,38 @@ fn blocks_without_a_markdown_form_keep_their_content() {
         ]
     );
 }
+
+#[test]
+fn marks_on_blocks_are_noted() {
+    let aligned = |mut block: Value| {
+        block["marks"] = json!([{"type": "alignment", "attrs": {"align": "center"}}]);
+        block
+    };
+    for block in [
+        aligned(words("a")),
+        aligned(json!({"type": "heading", "attrs": {"level": 1}, "content": [text("a")]})),
+        json!({"type": "table", "content": [{"type": "tableRow", "content": [
+            {"type": "tableHeader", "content": [aligned(words("a"))]},
+        ]}]}),
+    ] {
+        assert_eq!(noted(json!([block])).1, ["alignment"], "{block}");
+    }
+}
+
+#[test]
+fn table_attributes_that_markdown_loses_are_noted_and_defaults_are_not() {
+    let table = |numbered: bool, cell: Value| {
+        json!([{
+            "type": "table",
+            "attrs": {"isNumberColumnEnabled": numbered, "layout": "default", "localId": "t1"},
+            "content": [{"type": "tableRow", "content": [
+                {"type": "tableHeader", "attrs": cell, "content": [words("a")]},
+            ]}],
+        }])
+    };
+    let usual = json!({"colspan": 1, "rowspan": 1, "colwidth": [120]});
+    assert_eq!(plain(table(false, usual.clone())), "| a |\n| --- |");
+    assert_eq!(noted(table(true, usual)).1, ["table"]);
+    let colored = json!({"background": "#deebff"});
+    assert_eq!(noted(table(false, colored)).1, ["table"]);
+}
