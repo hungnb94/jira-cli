@@ -1,5 +1,6 @@
 pub mod attachments;
 pub mod auth;
+pub mod comment;
 pub mod input;
 pub mod issue;
 pub mod link;
@@ -186,6 +187,36 @@ pub const COMMANDS: &[Command] = &[
         max_operands: 2,
         syntax_exit: SYNTAX_EXIT,
         run: transition::run,
+    },
+    Command {
+        path: &["comment", "add"],
+        options: &[
+            value("body"),
+            value("body-file"),
+            value("visibility"),
+            flag("adf"),
+            flag("json"),
+            flag("dry-run"),
+        ],
+        usage: "jira comment add <KEY> (--body <text> | --body-file <file|->) [--visibility group:<name>|role:<name>] [--adf] [--json] [--dry-run]",
+        max_operands: 1,
+        syntax_exit: SYNTAX_EXIT,
+        run: comment::add,
+    },
+    Command {
+        path: &["comment", "edit"],
+        options: &[
+            value("body"),
+            value("body-file"),
+            value("visibility"),
+            flag("adf"),
+            flag("json"),
+            flag("dry-run"),
+        ],
+        usage: "jira comment edit <KEY> <ID> (--body <text> | --body-file <file|->) [--visibility group:<name>|role:<name>] [--adf] [--json] [--dry-run]",
+        max_operands: 2,
+        syntax_exit: SYNTAX_EXIT,
+        run: comment::edit,
     },
     Command {
         path: &["link", "add"],
