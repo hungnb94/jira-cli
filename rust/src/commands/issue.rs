@@ -7,9 +7,9 @@ use super::input::{body, json_object, limit, operand, required};
 use super::shared::{
     Connection, Performed, connect, connect_session, not_logged_in, perform, session,
 };
-use crate::api::keys::{IssueRef, check_transition_id, issue_key_or_id};
+use crate::api::keys::{IssueRef, check_transition_id, is_id, issue_key_or_id};
 use crate::api::request::{ApiRequest, Method, encode_uri_component};
-use crate::api::site::cloud_id;
+use crate::api::site::{GATEWAY, cloud_id};
 use crate::api::transport::Transport;
 use crate::args::ParsedArgs;
 use crate::cli_error::CliError;
@@ -20,8 +20,6 @@ use crate::render::{self, cell};
 
 /// What `issue get` asks for without `--fields`.
 const GET_FIELDS: &str = "summary,description,status,issuetype,priority,labels,components,assignee,reporter,created,updated,resolution,project";
-/// Where scoped tokens go; the cloud id follows.
-const GATEWAY: &str = "https://api.atlassian.com/ex/jira/";
 /// What `issue search` asks for without `--fields`.
 const SEARCH_FIELDS: &str = "summary,status,issuetype,priority,assignee,created";
 /// The columns of a search result, after the key.
@@ -283,12 +281,10 @@ fn set_field(
     }
 }
 
-/// An issue as a request body names it.
-fn issue_object(text: &str) -> Result<Value, String> {
-    let issue = issue_key_or_id(text)?;
-    let by_id = issue.bytes().all(|byte| byte.is_ascii_digit());
-    let name = if by_id { "id" } else { "key" };
-    Ok(json!({name: issue}))
+/// An issue or project as a request body names it.
+fn id_or_key_object(text: &str) -> Value {
+    let name = if is_id(text) { "id" } else { "key" };
+    json!({name: text})
 }
 
 /// The fields of `--fields-json` and of the flags that `create` and `edit` share.
@@ -302,7 +298,8 @@ fn issue_fields(args: &ParsedArgs, ctx: &mut Ctx) -> Result<Map<String, Value>, 
         set_field(&mut fields, "assignee", "assignee", assignee)?;
     }
     if let Some(parent) = args.value("parent") {
-        set_field(&mut fields, "parent", "parent", issue_object(parent)?)?;
+        let parent = id_or_key_object(&issue_key_or_id(parent)?);
+        set_field(&mut fields, "parent", "parent", parent)?;
     }
     if let Some(description) = body(args, ctx)? {
         let option = if args.has("body") {
@@ -317,6 +314,9 @@ fn issue_fields(args: &ParsedArgs, ctx: &mut Ctx) -> Result<Map<String, Value>, 
 
 pub fn create(args: &ParsedArgs, ctx: &mut Ctx) -> Result<i32, CliError> {
     let project = required(args, "project")?;
+    if project.is_empty() {
+        return Err(CliError::Usage("--project cannot be empty".to_string()));
+    }
     let issue_type = required(args, "type")?;
     required(args, "summary")?;
     let transition = args.value("transition");
@@ -325,9 +325,8 @@ pub fn create(args: &ParsedArgs, ctx: &mut Ctx) -> Result<i32, CliError> {
         check_transition_id(id, "<KEY>")?;
     }
     let mut fields = issue_fields(args, ctx)?;
-    let by_id = project.bytes().all(|byte| byte.is_ascii_digit());
-    let name = if by_id { "id" } else { "key" };
-    set_field(&mut fields, "project", "project", json!({name: project}))?;
+    let project = id_or_key_object(project);
+    set_field(&mut fields, "project", "project", project)?;
     let issue_type = json!({"name": issue_type});
     set_field(&mut fields, "issuetype", "type", issue_type)?;
     let mut issue = json!({"fields": fields});

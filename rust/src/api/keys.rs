@@ -19,7 +19,7 @@ pub fn check_issue_key(key: &str) -> Result<(), String> {
 }
 
 /// Whether `text` is a numeric id.
-fn is_id(text: &str) -> bool {
+pub(crate) fn is_id(text: &str) -> bool {
     !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit())
 }
 

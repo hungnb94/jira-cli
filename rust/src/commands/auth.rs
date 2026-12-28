@@ -2,7 +2,7 @@ use std::thread;
 
 use super::shared::{Session, config_path, printable, session, store_deps};
 use crate::api::request::encode_uri_component;
-use crate::api::site::cloud_id;
+use crate::api::site::{GATEWAY, cloud_id};
 use crate::args::ParsedArgs;
 use crate::cli_error::CliError;
 use crate::config::{self, Config};
@@ -206,10 +206,7 @@ fn resolve_api_base(
         return Ok((direct, name));
     }
     let cloud_id = cloud_id(http, site, &thread::sleep)?;
-    let gateway = format!(
-        "https://api.atlassian.com/ex/jira/{}",
-        encode_uri_component(&cloud_id)
-    );
+    let gateway = format!("{GATEWAY}{}", encode_uri_component(&cloud_id));
     match myself(http, &gateway, email, token)? {
         Myself::User(name) => Ok((gateway, name)),
         Myself::Rejected => Err(TOKEN_REJECTED.to_string()),

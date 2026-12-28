@@ -176,3 +176,12 @@ fn issue_edit_dry_run_needs_no_login() {
         result.out
     );
 }
+
+#[test]
+fn an_empty_project_is_a_syntax_error() {
+    let mut argv = CREATE;
+    argv[3] = "";
+    let result = run(&argv, &[]);
+    assert_eq!(result.code, 2);
+    assert!(result.sent.is_empty());
+}
