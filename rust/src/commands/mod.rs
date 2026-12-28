@@ -2,6 +2,7 @@ pub mod attachments;
 pub mod auth;
 pub mod input;
 pub mod shared;
+pub mod site;
 pub mod update;
 
 use crate::args::{self, OptionSpec, ParsedArgs, ROOT, flag, value};
@@ -78,6 +79,14 @@ pub const COMMANDS: &[Command] = &[
         max_operands: usize::MAX,
         syntax_exit: LEGACY_SYNTAX_EXIT,
         run: attachments::upload,
+    },
+    Command {
+        path: &["site", "list"],
+        options: &[flag("json")],
+        usage: "jira site list [--json]",
+        max_operands: 0,
+        syntax_exit: SYNTAX_EXIT,
+        run: site::list,
     },
     Command {
         path: &["update"],

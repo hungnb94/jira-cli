@@ -1,5 +1,8 @@
+use std::thread;
+
 use super::shared::{Session, config_path, printable, session, store_deps};
 use crate::api::request::encode_uri_component;
+use crate::api::site::cloud_id;
 use crate::args::ParsedArgs;
 use crate::cli_error::CliError;
 use crate::config::{self, Config};
@@ -203,23 +206,10 @@ fn resolve_api_base(
     if let Myself::User(name) = myself(http, &direct, email, token)? {
         return Ok((direct, name));
     }
-    let tenant = http.get(&format!("https://{site}/_edge/tenant_info"), None)?;
-    if !is_ok(&tenant) {
-        return Err(format!(
-            "Could not resolve cloudId for {site} (HTTP {})",
-            tenant.status
-        ));
-    }
-    let tenant: serde_json::Value = serde_json::from_str(&tenant.body)
-        .map_err(|error| format!("Could not resolve cloudId for {site}: {error}"))?;
-    let cloud_id = tenant
-        .get("cloudId")
-        .and_then(serde_json::Value::as_str)
-        .filter(|id| !id.is_empty())
-        .ok_or_else(|| format!("Could not resolve cloudId for {site}"))?;
+    let cloud_id = cloud_id(http, site, &thread::sleep)?;
     let gateway = format!(
         "https://api.atlassian.com/ex/jira/{}",
-        encode_uri_component(cloud_id)
+        encode_uri_component(&cloud_id)
     );
     match myself(http, &gateway, email, token)? {
         Myself::User(name) => Ok((gateway, name)),
