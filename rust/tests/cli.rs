@@ -35,7 +35,7 @@ fn version_flags_print_the_cargo_version() {
     for args in [
         &["--version"][..],
         &["-V"],
-        &["list", "PROJ-1", "--version"],
+        &["attachment", "list", "PROJ-1", "--version"],
     ] {
         assert_outcome(args, 0, &version, "");
     }
@@ -59,7 +59,7 @@ fn unknown_commands_print_the_usage_to_stderr_and_exit_2() {
 
 #[test]
 fn an_unknown_option_exits_1() {
-    let result = run(&["list", "PROJ-1", "--nope"]);
+    let result = run(&["attachment", "list", "PROJ-1", "--nope"]);
     assert_eq!(result.code, 1);
     assert_eq!(result.out, "");
     assert!(
@@ -72,7 +72,7 @@ fn an_unknown_option_exits_1() {
 #[test]
 fn update_only_options_are_unknown_for_other_commands() {
     for option in ["--check", "--force"] {
-        let result = run(&["list", "PROJ-1", option]);
+        let result = run(&["attachment", "list", "PROJ-1", option]);
         assert_eq!(result.code, 1);
         assert_eq!(result.out, "");
         assert!(
@@ -89,7 +89,7 @@ fn update_only_options_are_unknown_for_other_commands() {
 fn parse_errors_match_the_node_messages() {
     let cases: &[(&[&str], &str)] = &[
         (
-            &["list", "PROJ-1", "--nope"],
+            &["attachment", "list", "PROJ-1", "--nope"],
             "jira: Unknown option '--nope'. To specify a positional argument starting with a '-', place it at the end of the command after '--', as in '-- \"--nope\"\n",
         ),
         (
@@ -105,7 +105,7 @@ fn parse_errors_match_the_node_messages() {
             "jira: Unknown option '--nope'. To specify a positional argument starting with a '-', place it at the end of the command after '--', as in '-- \"--nope\"\n",
         ),
         (
-            &["list", "--json=yes"],
+            &["attachment", "list", "--json=yes"],
             "jira: Option '--json' does not take an argument\n",
         ),
         (
@@ -113,11 +113,11 @@ fn parse_errors_match_the_node_messages() {
             "jira: Option '-V, --version' does not take an argument\n",
         ),
         (
-            &["get", "PROJ-1", "--out"],
+            &["attachment", "get", "PROJ-1", "--out"],
             "jira: Option '--out <value>' argument missing\n",
         ),
         (
-            &["get", "PROJ-1", "--out", "--json"],
+            &["attachment", "get", "PROJ-1", "--out", "--json"],
             "jira: Option '--out' argument is ambiguous.\nDid you forget to specify the option argument for '--out'?\nTo specify an option argument starting with a dash use '--out=-XYZ'.\n",
         ),
         (
@@ -150,19 +150,24 @@ fn parse_errors_match_the_node_messages() {
 fn values_and_positionals_follow_node_parse_args() {
     let bad_max_size = "jira: --max-size must be a positive number of MB\n";
     for args in [
-        &["get", "PROJ-1", "--out=-dir", "--max-size=0"][..],
-        &["get", "PROJ-1", "--out=", "--max-size=0"],
-        &["get", "PROJ-1", "--out", "-", "--max-size=0"],
+        &["attachment", "get", "PROJ-1", "--out=-dir", "--max-size=0"][..],
+        &["attachment", "get", "PROJ-1", "--out=", "--max-size=0"],
+        &["attachment", "get", "PROJ-1", "--out", "-", "--max-size=0"],
     ] {
         assert_outcome(args, 1, "", bad_max_size);
     }
     assert_outcome(
-        &["get", "--", "--version"],
+        &["attachment", "get", "--", "--version"],
         1,
         "",
         "jira: Invalid Jira key: --VERSION\n",
     );
-    assert_outcome(&["get", "-"], 1, "", "jira: Invalid Jira key: -\n");
+    assert_outcome(
+        &["attachment", "get", "-"],
+        1,
+        "",
+        "jira: Invalid Jira key: -\n",
+    );
     let version = format!("{}\n", env!("CARGO_PKG_VERSION"));
     assert_outcome(&["-hV"], 0, &version, "");
 }

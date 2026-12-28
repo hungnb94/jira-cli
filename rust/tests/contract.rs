@@ -4,9 +4,7 @@ use std::process::Command;
 
 const USAGE: &str = "Usage: jira <group> <command> [options]
   auth  login, status, logout
-  list
-  get
-  upload
+  attachment  list, get, upload
   update
   jira --version
 
@@ -94,7 +92,7 @@ fn version_flags_print_the_cargo_version() {
     for args in [
         &["--version"][..],
         &["-V"],
-        &["list", "PROJ-1", "--version"],
+        &["attachment", "list", "PROJ-1", "--version"],
     ] {
         assert_outcome(&run(args), 0, &version, "");
     }
@@ -121,7 +119,7 @@ fn unknown_commands_print_the_usage_to_stderr_and_exit_2() {
 
 #[test]
 fn an_unknown_option_exits_1() {
-    let result = run(&["list", "PROJ-1", "--nope"]);
+    let result = run(&["attachment", "list", "PROJ-1", "--nope"]);
     assert_eq!(result.code, Some(1));
     assert!(result.err.starts_with("jira: Unknown option '--nope'"));
 }
@@ -129,7 +127,7 @@ fn an_unknown_option_exits_1() {
 #[test]
 fn check_and_force_are_unknown_outside_jira_update() {
     for option in ["--check", "--force"] {
-        let result = run(&["list", "PROJ-1", option]);
+        let result = run(&["attachment", "list", "PROJ-1", option]);
         assert_eq!(result.code, Some(1));
         assert_eq!(result.out, "");
         assert!(
@@ -144,10 +142,16 @@ fn check_and_force_are_unknown_outside_jira_update() {
 #[test]
 fn invalid_input_exits_1_with_a_message() {
     let cases: [(&[&str], &str); 8] = [
-        (&["list", "bad"], "jira: Invalid Jira key: BAD\n"),
-        (&["get", "bad"], "jira: Invalid Jira key: BAD\n"),
         (
-            &["get", "PROJ-1", "--max-size", "0"],
+            &["attachment", "list", "bad"],
+            "jira: Invalid Jira key: BAD\n",
+        ),
+        (
+            &["attachment", "get", "bad"],
+            "jira: Invalid Jira key: BAD\n",
+        ),
+        (
+            &["attachment", "get", "PROJ-1", "--max-size", "0"],
             "jira: --max-size must be a positive number of MB\n",
         ),
         (
@@ -165,13 +169,16 @@ fn invalid_input_exits_1_with_a_message() {
             &["auth", "login", "--site", "acme.atlassian.net"],
             "jira: --email is required\n",
         ),
-        (&["upload", "PROJ-1"], "jira: No files to upload\n"),
         (
-            &["upload", "nope", "a.log"],
+            &["attachment", "upload", "PROJ-1"],
+            "jira: No files to upload\n",
+        ),
+        (
+            &["attachment", "upload", "nope", "a.log"],
             "jira: Invalid Jira key: NOPE\n",
         ),
         (
-            &["upload", "PROJ-1", "missing-upload.log"],
+            &["attachment", "upload", "PROJ-1", "missing-upload.log"],
             "jira: File not found: missing-upload.log\n",
         ),
     ];
@@ -186,9 +193,9 @@ fn list_get_and_upload_exit_1_when_not_logged_in() {
     fs::write(&file, "{}\n").unwrap();
     let file = file.to_str().unwrap();
     for args in [
-        &["list", "PROJ-1"][..],
-        &["get", "PROJ-1"],
-        &["upload", "PROJ-1", file],
+        &["attachment", "list", "PROJ-1"][..],
+        &["attachment", "get", "PROJ-1"],
+        &["attachment", "upload", "PROJ-1", file],
     ] {
         assert_outcome(&run(args), 1, "", NOT_LOGGED_IN);
     }
