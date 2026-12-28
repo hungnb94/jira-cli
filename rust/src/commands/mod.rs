@@ -10,6 +10,7 @@ pub mod site;
 pub mod transition;
 pub mod update;
 pub mod user;
+pub mod worklog;
 
 use crate::args::{self, OptionSpec, ParsedArgs, ROOT, flag, value};
 use crate::cli_error::CliError;
@@ -217,6 +218,40 @@ pub const COMMANDS: &[Command] = &[
         max_operands: 2,
         syntax_exit: SYNTAX_EXIT,
         run: comment::edit,
+    },
+    Command {
+        path: &["worklog", "add"],
+        options: &[
+            value("time"),
+            value("started"),
+            value("body"),
+            value("body-file"),
+            value("visibility"),
+            flag("adf"),
+            flag("json"),
+            flag("dry-run"),
+        ],
+        usage: "jira worklog add <KEY> --time <time> [--started <YYYY-MM-DDTHH:MM+HH:MM>] [--body <text> | --body-file <file|->] [--visibility group:<name>|role:<name>] [--adf] [--json] [--dry-run]",
+        max_operands: 1,
+        syntax_exit: SYNTAX_EXIT,
+        run: worklog::add,
+    },
+    Command {
+        path: &["worklog", "edit"],
+        options: &[
+            value("time"),
+            value("started"),
+            value("body"),
+            value("body-file"),
+            value("visibility"),
+            flag("adf"),
+            flag("json"),
+            flag("dry-run"),
+        ],
+        usage: "jira worklog edit <KEY> <ID> [--time <time>] [--started <YYYY-MM-DDTHH:MM+HH:MM>] [--body <text> | --body-file <file|->] [--visibility group:<name>|role:<name>] [--adf] [--json] [--dry-run]",
+        max_operands: 2,
+        syntax_exit: SYNTAX_EXIT,
+        run: worklog::edit,
     },
     Command {
         path: &["link", "add"],
