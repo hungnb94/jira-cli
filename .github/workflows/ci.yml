@@ -64,19 +64,33 @@ jobs:
         if: runner.os == 'Linux'
         run: shellcheck -s sh install.sh
 
-      - name: Install the latest release with install.sh
+      # Remove this condition once 1.0.0 is released: older releases have no jira assets.
+      - name: Check whether the latest release has jira assets
+        id: release
         env:
-          JAT_INSTALL_DIR: ${{ runner.temp }}/jat-bin
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          has_jira="$(gh release view --repo "$GITHUB_REPOSITORY" --json assets --jq '[.assets[].name] | any(startswith("jira-"))')"
+          echo "has_jira=${has_jira}" >> "$GITHUB_OUTPUT"
+          if [ "${has_jira}" != true ]; then
+            echo "::notice::The latest release has no jira assets; skipping the install check"
+          fi
+
+      - name: Install the latest release with install.sh
+        if: steps.release.outputs.has_jira == 'true'
+        env:
+          JIRA_INSTALL_DIR: ${{ runner.temp }}/jira-bin
         run: sh install.sh
 
-      - name: Check jat --version matches the latest release tag
+      - name: Check jira --version matches the latest release tag
+        if: steps.release.outputs.has_jira == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)"
           expected="${tag#v}"
-          actual="$("$RUNNER_TEMP/jat-bin/jat" --version)"
+          actual="$("$RUNNER_TEMP/jira-bin/jira" --version)"
           if [ "$actual" != "$expected" ]; then
-            echo "jat --version printed '${actual}', expected '${expected}'"
+            echo "jira --version printed '${actual}', expected '${expected}'"
             exit 1
           fi

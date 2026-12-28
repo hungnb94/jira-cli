@@ -161,3 +161,14 @@ fn no_workflow_uses_node_or_npm() {
         }
     }
 }
+
+#[test]
+fn ci_installs_the_latest_release_only_when_it_has_jira_assets() {
+    let text = workflow("ci.yml");
+    let install = job(&text, "install-sh");
+    let lint = install.find("shellcheck -s sh install.sh");
+    let lookup = install.find(r#"any(startswith("jira-"))"#);
+    assert!(lint.expect("lint missing") < lookup.expect("asset lookup missing"));
+    let condition = "if: steps.release.outputs.has_jira == 'true'";
+    assert_eq!(install.matches(condition).count(), 2);
+}
