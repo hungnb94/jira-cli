@@ -144,7 +144,13 @@ impl<'a> Transport<'a> {
         if bytes.is_empty() {
             return Ok(Value::Null);
         }
-        parse_json(&url, &bytes).map_err(RequestError::Other)
+        parse_json(&url, &bytes).map_err(|error| {
+            let note = match request.access {
+                Access::Write => MAY_HAVE_APPLIED,
+                Access::Read => "",
+            };
+            RequestError::Other(format!("{error}{note}"))
+        })
     }
 
     /// Like `send`, for a caller that cannot do without an answer.
@@ -193,7 +199,8 @@ impl<'a> Transport<'a> {
     pub(crate) fn write_json(&self, request: Request) -> Result<Value, RequestError> {
         let url = request.url.to_string();
         let bytes = self.write_once(request)?;
-        parse_json(&url, &bytes).map_err(RequestError::Other)
+        parse_json(&url, &bytes)
+            .map_err(|error| RequestError::Other(format!("{error}{MAY_HAVE_APPLIED}")))
     }
 
     /// Sends a change exactly once. When the answer is lost the change may still have been made,

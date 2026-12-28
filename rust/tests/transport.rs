@@ -322,3 +322,16 @@ fn a_write_that_loses_its_body_is_not_sent_again() {
     assert!(error.ends_with(MAY_HAVE_APPLIED), "{error}");
     assert_eq!(http.sent.get(), 1);
 }
+
+#[test]
+fn a_write_answered_with_no_json_may_have_been_applied() {
+    let page = || Ok((200, Vec::new(), "<html>"));
+    let write = ApiRequest::write(Method::Post, "/rest/api/3/issue/PROJ-1/comment", json!({}));
+    let error = send(&Script::new([page()]), &write).unwrap_err();
+    assert!(error.starts_with("Invalid JSON from "), "{error}");
+    assert!(error.ends_with(MAY_HAVE_APPLIED), "{error}");
+    assert!(upload(&Script::new([page()])).ends_with(MAY_HAVE_APPLIED));
+    let read = ApiRequest::get("/rest/api/3/myself");
+    let error = send(&Script::new([page()]), &read).unwrap_err();
+    assert!(!error.contains(MAY_HAVE_APPLIED), "{error}");
+}
