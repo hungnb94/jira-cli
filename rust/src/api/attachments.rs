@@ -1,4 +1,5 @@
 use std::io::Read;
+use std::time::Duration;
 
 use serde::de::Deserializer;
 use serde::{Deserialize, Serialize};
@@ -6,8 +7,8 @@ use serde_json::Value;
 
 use crate::api::error::{HttpError, RequestError};
 use crate::api::keys::{check_attachment_id, check_issue_key};
-use crate::api::transport::{Transport, is_ok, read_json};
-use crate::ctx::{Body, Http, Request};
+use crate::api::transport::{Transport, is_ok, read_with_retry};
+use crate::ctx::{Body, Http, Request, SendError, SendErrorKind};
 use crate::http::{check_url, without_query};
 use crate::multipart;
 use crate::redirect::{self, RedirectError};
@@ -100,6 +101,11 @@ impl<'a> AttachmentClient<'a> {
         })
     }
 
+    pub fn with_sleep(mut self, sleep: &'a dyn Fn(Duration)) -> Self {
+        self.transport = self.transport.with_sleep(sleep);
+        self
+    }
+
     pub fn list_attachments(&self, key: &str) -> Result<Vec<Attachment>, String> {
         check_issue_key(key)?;
         let path = format!("/rest/api/3/issue/{key}?fields=attachment");
@@ -127,7 +133,7 @@ impl<'a> AttachmentClient<'a> {
             multipart::form(files, &multipart::boundary()).map_err(|error| {
                 RequestError::Other(format!("POST {} failed: {error}", without_query(&url)))
             })?;
-        let response = self.transport.send_checked(Request {
+        let created = self.transport.write_json(Request {
             method: "POST",
             url: &url,
             basic: Some(self.transport.basic()),
@@ -139,7 +145,7 @@ impl<'a> AttachmentClient<'a> {
             body: Some(Body { reader, len }),
         })?;
         let unexpected = || format!("Unexpected upload response from Jira for {key}");
-        match read_json("POST", &url, response).map_err(RequestError::Other)? {
+        match created {
             created @ Value::Array(_) => Vec::<Attachment>::deserialize(created)
                 .map_err(|_| RequestError::Other(unexpected())),
             _ => Err(RequestError::Other(unexpected())),
@@ -153,29 +159,39 @@ impl<'a> AttachmentClient<'a> {
         let url = self
             .transport
             .url(&format!("/rest/api/3/attachment/content/{id}"));
-        let basic = Some(self.transport.basic());
-        let followed = redirect::follow(
-            self.transport.http(),
-            Request::get(&url, basic, "*/*"),
-            check_url,
-        )
-        .map_err(|error| match error {
-            RedirectError::MissingLocation => {
-                format!("Redirect without Location for attachment {id}")
-            }
-            RedirectError::TooMany => format!("Too many redirects for attachment {id}"),
-            RedirectError::Send(error) => error.message,
-            RedirectError::Other(message) => message,
-        })?;
-        if !is_ok(followed.response.status) {
+        let refused = |message: String| SendError {
+            kind: SendErrorKind::Refused,
+            message,
+        };
+        let mut answered_by = url.clone();
+        // One try is the whole redirect chain.
+        let response =
+            read_with_retry(self.transport.sleep(), || {
+                let request = Request::get(&url, Some(self.transport.basic()), "*/*");
+                let followed = redirect::follow(self.transport.http(), request, check_url)
+                    .map_err(|error| match error {
+                        RedirectError::MissingLocation => {
+                            refused(format!("Redirect without Location for attachment {id}"))
+                        }
+                        RedirectError::TooMany => {
+                            refused(format!("Too many redirects for attachment {id}"))
+                        }
+                        RedirectError::Send(error) => error,
+                        RedirectError::Other(message) => refused(message),
+                    })?;
+                answered_by = followed.url;
+                Ok(followed.response)
+            })
+            .map_err(|error| error.message)?;
+        if !is_ok(response.status) {
             return Err(HttpError {
                 method: "GET".to_string(),
-                status: followed.response.status,
-                url: followed.url,
+                status: response.status,
+                url: answered_by,
                 detail: None,
             }
             .to_string());
         }
-        Ok(followed.response.body)
+        Ok(response.body)
     }
 }
