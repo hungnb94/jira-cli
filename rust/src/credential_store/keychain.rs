@@ -6,7 +6,6 @@ const SECURITY: &str = "/usr/bin/security";
 const ITEM_NOT_FOUND: i32 = 44;
 const USER_PROMPT_TIMEOUT_MS: u64 = 120_000;
 
-/// The macOS Keychain through `security`.
 pub struct KeychainStore<'a> {
     runner: &'a dyn Runner,
     service: &'static str,

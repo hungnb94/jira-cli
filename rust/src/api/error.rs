@@ -126,7 +126,6 @@ impl<'de> Deserialize<'de> for JsValues {
     }
 }
 
-/// The message fields of a Jira error body.
 #[derive(Default)]
 struct ErrorBody {
     message: Option<Value>,

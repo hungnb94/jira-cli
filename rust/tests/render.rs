@@ -64,7 +64,6 @@ fn a_dry_run_prints_the_request_without_a_login_or_the_network() {
     assert!(err.is_empty());
 }
 
-/// Runs `print` and returns what went to stdout and stderr.
 fn printed(print: impl FnOnce(&mut Ctx)) -> (String, String) {
     let mut out = Vec::new();
     let mut err = Vec::new();

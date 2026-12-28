@@ -8,7 +8,6 @@ use crate::args::ParsedArgs;
 use crate::cli_error::CliError;
 use crate::ctx::Ctx;
 
-/// The parts of a worklog that the flags name.
 fn entry(args: &ParsedArgs, ctx: &mut Ctx) -> Result<Map<String, Value>, CliError> {
     let mut worklog = Map::new();
     if let Some(time) = args.value("time") {

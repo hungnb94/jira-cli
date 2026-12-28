@@ -16,7 +16,6 @@ use file::FileStore;
 use keychain::KeychainStore;
 use secret_service::SecretServiceStore;
 
-/// Under which the keyring stores file the token.
 pub(crate) const SERVICE: &str = "jira-api-token";
 
 /// The store a config written before stores were configurable used.

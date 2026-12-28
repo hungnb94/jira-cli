@@ -26,7 +26,6 @@ pub type Handler = fn(&ParsedArgs, &mut Ctx) -> Result<i32, CliError>;
 pub struct Command {
     pub path: &'static [&'static str],
     pub options: &'static [OptionSpec],
-    /// The syntax, without "Usage:".
     pub usage: &'static str,
     pub max_operands: usize,
     pub syntax_exit: i32,

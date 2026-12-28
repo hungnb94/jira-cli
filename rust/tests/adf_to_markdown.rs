@@ -30,7 +30,6 @@ fn item(content: Value) -> Value {
     json!({"type": "listItem", "content": content})
 }
 
-/// The Markdown of the blocks, which must need no notes.
 fn plain(blocks: Value) -> String {
     let markdown = to_markdown(&doc(blocks));
     assert!(markdown.notes.is_empty(), "{:?}", markdown.notes);

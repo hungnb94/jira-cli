@@ -25,22 +25,18 @@ pub fn json_text(value: &impl Serialize) -> String {
     safe
 }
 
-/// The string in `value`, or nothing when it holds none.
 pub fn string_of(value: &Value) -> String {
     value.as_str().unwrap_or_default().to_string()
 }
 
-/// The items of `value`, none when it is not an array.
 pub fn array_of(value: &Value) -> &[Value] {
     value.as_array().map(Vec::as_slice).unwrap_or_default()
 }
 
-/// One line that cannot drive the terminal.
 pub fn line(ctx: &mut Ctx, text: &str) {
     let _ = writeln!(ctx.out, "{}", printable(text));
 }
 
-/// Several lines; only newlines and tabs survive among the control characters.
 pub fn text(ctx: &mut Ctx, text: &str) {
     let lines: Vec<String> = text
         .replace("\r\n", "\n")
@@ -60,13 +56,11 @@ pub fn cell(text: &str) -> String {
     printable(&text.replace("\r\n", " ").replace(['\n', '\t'], " "))
 }
 
-/// One line of tab separated columns.
 pub fn row(ctx: &mut Ctx, cells: &[String]) {
     let cells: Vec<String> = cells.iter().map(|text| cell(text)).collect();
     let _ = writeln!(ctx.out, "{}", cells.join("\t"));
 }
 
-/// Indented JSON, with every document in it as Markdown unless `adf` asks to keep them.
 pub fn json(ctx: &mut Ctx, value: &Value, adf: bool) {
     let mut notes = BTreeSet::new();
     let text = if adf {
@@ -96,7 +90,6 @@ fn as_markdown(value: &Value, notes: &mut BTreeSet<String>) -> Value {
     }
 }
 
-/// Says once that editing what was printed would lose content.
 pub fn warn_notes(ctx: &mut Ctx, notes: &BTreeSet<String>) {
     if notes.is_empty() {
         return;
@@ -109,7 +102,6 @@ pub fn warn_notes(ctx: &mut Ctx, notes: &BTreeSet<String>) {
     let _ = writeln!(ctx.err, "{}", printable(&warning));
 }
 
-/// What a write would send.
 pub fn dry_run(ctx: &mut Ctx, request: &ApiRequest) {
     let _ = writeln!(ctx.out, "{} {}", request.method.as_str(), request.target());
     if let Some(body) = &request.body {

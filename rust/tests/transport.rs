@@ -17,7 +17,6 @@ const MAY_HAVE_APPLIED: &str = "; the change may have been applied; check first"
 
 type Reply = Result<(u16, Vec<(&'static str, &'static str)>, &'static str), SendErrorKind>;
 
-/// Answers in order and records every request.
 struct Script {
     replies: RefCell<VecDeque<Reply>>,
     sent: RefCell<Vec<String>>,
@@ -70,7 +69,6 @@ fn status(status: u16, retry_after: Option<&'static str>) -> Reply {
     Ok((status, headers, ""))
 }
 
-/// Lists the attachments and returns the result with the delays that were asked for.
 fn list(http: &Script) -> (Result<usize, String>, Vec<u64>) {
     let slept = RefCell::new(Vec::new());
     let sleep = |delay: Duration| slept.borrow_mut().push(delay.as_secs());
@@ -197,7 +195,6 @@ fn a_download_retries_the_whole_redirect_chain() {
     );
 }
 
-/// Sends the request through a transport that does not wait between tries.
 fn send(http: &Script, request: &ApiRequest) -> Result<Value, String> {
     Transport::new(http, API, "me@x.io", "SECRET")
         .unwrap()
@@ -260,7 +257,6 @@ impl Read for Reset {
     }
 }
 
-/// Answers 200 and loses the connection in the middle of the first body.
 struct LostBody {
     sent: Cell<usize>,
     body: &'static str,

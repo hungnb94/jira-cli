@@ -1,4 +1,3 @@
-//! A logged in account and a scripted Jira for the tests of the commands.
 #![allow(dead_code)]
 
 use std::cell::RefCell;
@@ -18,7 +17,6 @@ pub const API: &str = "https://acme.atlassian.net";
 pub const EMAIL: &str = "me@example.com";
 pub const TOKEN: &str = "secret-token";
 
-/// What one request carried.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Sent {
     pub method: String,
@@ -111,7 +109,6 @@ pub struct Outcome {
 }
 
 impl Outcome {
-    /// `METHOD url` of every request, in order.
     pub fn requests(&self) -> Vec<String> {
         self.sent
             .iter()
@@ -158,7 +155,6 @@ fn invoke(home: &ConfigHome, argv: &[&str], replies: &[(u16, &str)]) -> Outcome 
     }
 }
 
-/// Runs a command logged in to the site itself, answering its requests in order.
 pub fn run(argv: &[&str], replies: &[(u16, &str)]) -> Outcome {
     run_against(API, argv, replies)
 }

@@ -10,7 +10,6 @@ use crate::render::{self, array_of, string_of};
 
 const ACTIONS: [&str; 4] = ["view", "browse", "edit", "create"];
 
-/// `<id>:<name>` of each item, for one column.
 fn id_names(items: &Value) -> String {
     let pairs: Vec<String> = array_of(items)
         .iter()
@@ -22,7 +21,6 @@ fn id_names(items: &Value) -> String {
     pairs.join(", ")
 }
 
-/// Says where the next page starts when Jira has more than the `count` items after `start`.
 fn print_more(ctx: &mut Ctx, page: &Value, start: u64, count: usize) {
     let next = start + count as u64;
     let more = page["isLast"] == false || page["total"].as_u64().is_some_and(|total| total > next);
@@ -85,7 +83,6 @@ fn list_name<'a>(page: &Value, name: &'a str) -> &'a str {
         .unwrap_or(name)
 }
 
-/// The create metadata of a project, one page of it.
 fn createmeta(args: &ParsedArgs, ctx: &mut Ctx, path: String) -> Result<(Value, u64), CliError> {
     let limit = limit(args)?;
     let start = start_at(args)?;

@@ -665,7 +665,6 @@ fn the_skill_and_the_binary_come_from_the_same_tag_resolved_once() {
     assert_eq!(version(&r.dir.join("jira")), "jira 4.5.6");
 }
 
-/// A Claude directory that still holds the skill of `jat`.
 fn claude_with_old_skill() -> PathBuf {
     let claude = temp_dir("install-claude");
     let old = claude.join("skills").join("jira-attachments");

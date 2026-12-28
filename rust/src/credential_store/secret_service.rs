@@ -24,7 +24,6 @@ fn no_keyring(stderr: &str) -> bool {
     NO_KEYRING.iter().any(|pattern| stderr.contains(pattern))
 }
 
-/// The Linux keyring through `secret-tool`.
 pub struct SecretServiceStore<'a> {
     runner: &'a dyn Runner,
     service: &'static str,

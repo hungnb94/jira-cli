@@ -1,5 +1,3 @@
-//! Moves the login of the old `jat` binary to `jira`.
-
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 

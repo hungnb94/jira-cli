@@ -1,5 +1,3 @@
-//! Every command that changes Jira can show what it would send instead.
-
 use jira::commands::COMMANDS;
 
 /// The commands that change nothing in Jira. A new command is a write until it is listed here.

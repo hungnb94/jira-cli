@@ -1,4 +1,3 @@
-/// `^[A-Z][A-Z0-9_]+-\d+$`.
 pub fn check_issue_key(key: &str) -> Result<(), String> {
     let valid = key.split_once('-').is_some_and(|(project, number)| {
         let mut project = project.bytes();
@@ -18,7 +17,6 @@ pub fn check_issue_key(key: &str) -> Result<(), String> {
     }
 }
 
-/// Whether `text` is a numeric id.
 pub(crate) fn is_id(text: &str) -> bool {
     !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit())
 }
@@ -42,7 +40,6 @@ pub fn check_attachment_id(id: &str) -> Result<(), String> {
     }
 }
 
-/// A numeric id, or a key, which is written in capitals.
 pub fn issue_key_or_id(text: &str) -> Result<String, String> {
     if is_id(text) {
         return Ok(text.to_string());
@@ -52,7 +49,6 @@ pub fn issue_key_or_id(text: &str) -> Result<String, String> {
     Ok(key)
 }
 
-/// What `issue get` accepts.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum IssueRef {
     KeyOrId(String),
@@ -80,7 +76,6 @@ impl IssueRef {
             .ok_or_else(|| format!("Unsupported ARI: {text}"))
     }
 
-    /// The issue as it goes into a request path.
     pub fn id_or_key(&self) -> &str {
         match self {
             Self::KeyOrId(id_or_key) => id_or_key,

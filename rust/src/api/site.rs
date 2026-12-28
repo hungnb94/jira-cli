@@ -9,7 +9,6 @@ use crate::ctx::{Http, MAX_GET_BODY, Request, read_get};
 /// Where scoped tokens go; the cloud id follows.
 pub const GATEWAY: &str = "https://api.atlassian.com/ex/jira/";
 
-/// The id of the cloud a site lives on, which needs no login.
 pub fn cloud_id(http: &dyn Http, site: &str, sleep: &dyn Fn(Duration)) -> Result<String, String> {
     let url = format!("https://{site}/_edge/tenant_info");
     let response = read_with_retry(sleep, || {

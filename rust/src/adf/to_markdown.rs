@@ -11,7 +11,6 @@ const IMAGE_EXTENSIONS: [&str; 9] = [
     "png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "tif", "heic",
 ];
 
-/// Markdown of a document and the kinds of content that only appear as notes in it.
 pub struct Markdown {
     pub text: String,
     pub notes: BTreeSet<String>,
@@ -28,7 +27,6 @@ pub fn to_markdown(doc: &Value) -> Markdown {
     }
 }
 
-/// Where inline content goes, which decides how a line break and a line start are written.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Place {
     Block,
@@ -43,19 +41,9 @@ enum ListStyle {
 }
 
 enum Piece {
-    Text {
-        text: String,
-        marks: Vec<Value>,
-    },
-    Code {
-        text: String,
-        marks: Vec<Value>,
-    },
-    /// Already Markdown.
-    Raw {
-        text: String,
-        marks: Vec<Value>,
-    },
+    Text { text: String, marks: Vec<Value> },
+    Code { text: String, marks: Vec<Value> },
+    Raw { text: String, marks: Vec<Value> },
     Break,
 }
 
@@ -181,7 +169,6 @@ fn opens_entity(rest: &[char]) -> bool {
     name.is_some_and(|length| length > 0 && rest[length] == ';')
 }
 
-/// Where the marker of an ordered list item ends, when the line would start one.
 fn ordered_marker_end(chars: &[char]) -> Option<usize> {
     let digits = chars.iter().take_while(|c| c.is_ascii_digit()).count();
     let delimiter = matches!(chars.get(digits), Some('.' | ')'));
@@ -189,7 +176,6 @@ fn ordered_marker_end(chars: &[char]) -> Option<usize> {
     (digits > 0 && delimiter && ends).then_some(digits)
 }
 
-/// Escapes what Markdown would read as syntax.
 fn escape(text: &str, line_start: bool) -> String {
     let chars: Vec<char> = text.chars().collect();
     let marker = line_start.then(|| ordered_marker_end(&chars)).flatten();
@@ -271,13 +257,11 @@ fn entity(c: char) -> String {
     format!("&#x{:x};", u32::from(c))
 }
 
-/// Writes inline pieces, keeping a mark open across neighbours that share it.
 struct Line {
     out: String,
     open: Vec<Value>,
     /// Whitespace and line breaks (`\n`) not written yet, so that closing delimiters go first.
     pending: String,
-    /// The last thing written closed an emphasis right after punctuation.
     closed_after_punctuation: bool,
     place: Place,
 }
@@ -485,7 +469,6 @@ impl Writer {
         }
     }
 
-    /// The Markdown that stands for a node Markdown has no form for.
     fn inline_note(&mut self, name: &str, node: &Value) -> String {
         let name = if name.is_empty() { "unknown" } else { name };
         self.note(name);
@@ -556,14 +539,12 @@ impl Writer {
         rendered
     }
 
-    /// Marks on a block, such as alignment, have no Markdown form.
     fn note_marks(&mut self, node: &Value) {
         for mark in node["marks"].as_array().into_iter().flatten() {
             self.note(kind(mark));
         }
     }
 
-    /// `other_marker` picks the second list marker.
     fn block(&mut self, node: &Value, other_marker: bool) -> String {
         let name = kind(node);
         // The marks of these are read with the inline content.
@@ -762,7 +743,6 @@ fn table_line(cells: &[String]) -> String {
     format!("| {} |", cells.join(" | "))
 }
 
-/// Whether a GFM table says everything this one does.
 fn is_plain_table(rows: &[Value]) -> bool {
     let width = rows.first().map_or(0, |row| children(row).len());
     rows.iter().enumerate().all(|(index, row)| {
@@ -802,7 +782,6 @@ fn media_note(node: &Value) -> String {
     format!("[{label}: {}]", escape(name, false))
 }
 
-/// Joins text with the text before it when both look the same, and turns newlines into breaks.
 fn push_text(pieces: &mut Vec<Piece>, text: &str, marks: Vec<Value>, code: bool) {
     if code {
         if let Some(Piece::Code {

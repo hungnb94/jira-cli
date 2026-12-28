@@ -48,7 +48,6 @@ pub struct Attachment {
     pub created: Option<Value>,
 }
 
-/// JavaScript's `String(value ?? '')`.
 fn js_text(value: &Option<Value>) -> String {
     match value {
         None | Some(Value::Null) => String::new(),
@@ -66,7 +65,6 @@ impl Attachment {
         js_text(&self.mime_type)
     }
 
-    /// NaN when Jira sent no number, which `formatSize` prints as `?`.
     pub fn size_bytes(&self) -> f64 {
         self.size
             .as_ref()

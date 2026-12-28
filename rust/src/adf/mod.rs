@@ -1,5 +1,3 @@
-//! Conversion between the Atlassian Document Format and Markdown.
-
 mod date;
 mod from_markdown;
 mod to_markdown;

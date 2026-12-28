@@ -63,12 +63,10 @@ impl Drop for TempDir {
     }
 }
 
-/// `security`, `secret-tool` and PowerShell over an in-memory keyring keyed by service name.
 #[derive(Default)]
 struct Keyring {
     tokens: RefCell<BTreeMap<String, String>>,
     reads: Cell<usize>,
-    /// A service whose `store` or `delete` exits with an error.
     refuses_store: Option<&'static str>,
     refuses_delete: Option<&'static str>,
 }
@@ -155,7 +153,6 @@ impl Runner for Keyring {
     }
 }
 
-/// Answers the attachment list and remembers the token it was asked with.
 #[derive(Default)]
 struct Jira {
     tokens: RefCell<Vec<String>>,
@@ -317,7 +314,6 @@ fn a_failed_removal_of_the_old_token_undoes_the_move() {
     assert_eq!(keyring.services(), [OLD_SERVICE]);
 }
 
-/// The other run finishes while this one is asking for the old token.
 struct OtherRunWins<'a> {
     dir: &'a TempDir,
     keyring: Keyring,
@@ -352,7 +348,6 @@ fn a_move_finished_by_another_run_is_not_undone() {
     assert_eq!(runner.keyring.services(), [NEW_SERVICE]);
 }
 
-/// Starts a second run while the first one is reading the old token.
 struct SecondRunMidway<'a> {
     keyring: &'a Mutex<Keyring>,
     start: mpsc::Sender<()>,

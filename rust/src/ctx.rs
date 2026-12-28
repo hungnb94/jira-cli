@@ -120,7 +120,6 @@ pub trait Http {
     }
 }
 
-/// Reads the answer to a `GET` as text; a redirect or an oversized body is an error.
 pub(crate) fn read_get(url: &str, response: RawResponse) -> Result<HttpResponse, String> {
     let status = response.status;
     if (300..400).contains(&status) {

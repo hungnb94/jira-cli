@@ -1,6 +1,5 @@
 const MILLIS_PER_DAY: i64 = 86_400_000;
 
-/// `YYYY-MM-DD` in UTC of a Unix time in milliseconds.
 pub(super) fn utc_date(millis: i64) -> String {
     // The civil-from-days algorithm, which counts 400-year eras from 0000-03-01.
     let days = millis.div_euclid(MILLIS_PER_DAY) + 719_468;

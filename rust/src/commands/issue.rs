@@ -18,18 +18,12 @@ use crate::ctx::Ctx;
 use crate::render::fields::{compact_json, shown_text};
 use crate::render::{self, array_of, cell, string_of};
 
-/// What `issue get` asks for without `--fields`.
 const GET_FIELDS: &str = "summary,description,status,issuetype,priority,labels,components,assignee,reporter,created,updated,resolution,project";
-/// What `issue search` asks for without `--fields`.
 const SEARCH_FIELDS: &str = "summary,status,issuetype,priority,assignee,created";
-/// The columns of a search result, after the key.
 const SEARCH_COLUMNS: [&str; 4] = ["issuetype", "status", "assignee", "summary"];
-/// Fields that do not print as a `name: value` line.
 const OWN_SECTION: [&str; 3] = ["summary", "description", "comment"];
-/// Parts of an issue that the text output shows in its own way or has no use for.
 const ISSUE_KEYS: [&str; 5] = ["expand", "id", "key", "self", "fields"];
 
-/// The field names of a comma separated list, as typed with or without spaces.
 fn field_names(list: &str) -> impl Iterator<Item = &str> {
     list.split(',')
         .map(str::trim)
@@ -91,7 +85,6 @@ pub fn get(args: &ParsedArgs, ctx: &mut Ctx) -> Result<i32, CliError> {
     Ok(0)
 }
 
-/// The field names as they were asked for, then whatever else Jira returned.
 fn field_order<'a>(asked: &'a str, fields: &'a Value) -> Vec<&'a str> {
     let returned = fields.as_object();
     let others = returned
@@ -166,7 +159,6 @@ fn search_body(args: &ParsedArgs, jql: &str) -> Result<Value, CliError> {
     Ok(body)
 }
 
-/// The columns, then every other field that was asked for as `name=value`.
 fn search_cells(args: &ParsedArgs, issue: &Value, notes: &mut BTreeSet<String>) -> Vec<String> {
     let adf = args.has("adf");
     let fields = &issue["fields"];
@@ -274,13 +266,11 @@ fn set_field(
     }
 }
 
-/// An issue or project as a request body names it.
 fn id_or_key_object(text: &str) -> Value {
     let name = if is_id(text) { "id" } else { "key" };
     json!({name: text})
 }
 
-/// The fields of `--fields-json` and of the flags that `create` and `edit` share.
 fn issue_fields(args: &ParsedArgs, ctx: &mut Ctx) -> Result<Map<String, Value>, CliError> {
     let mut fields = json_object(args, ctx, "fields-json")?.unwrap_or_default();
     if let Some(summary) = args.value("summary") {

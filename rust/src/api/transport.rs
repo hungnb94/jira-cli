@@ -27,7 +27,6 @@ fn retry_delay(response: &RawResponse) -> Duration {
     Duration::from_secs(seconds.min(MAX_RETRY_SECONDS))
 }
 
-/// Sends a request that changes nothing, a second time when the first try may succeed later.
 pub(crate) fn read_with_retry(
     sleep: &dyn Fn(Duration),
     mut attempt: impl FnMut() -> Result<RawResponse, SendError>,
@@ -153,7 +152,6 @@ impl<'a> Transport<'a> {
         })
     }
 
-    /// Like `send`, for a caller that cannot do without an answer.
     pub(crate) fn get_json(&self, request: &ApiRequest) -> Result<Value, RequestError> {
         let url = self.url(&request.target());
         let bytes = self.exchange(request, &url)?;

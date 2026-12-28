@@ -1,5 +1,3 @@
-//! Reads what the user hands a command: flag values, files and stdin.
-
 use std::fs;
 use std::ops::RangeInclusive;
 
@@ -10,10 +8,8 @@ use crate::args::{OptionSpec, ParsedArgs, flag, value};
 use crate::cli_error::CliError;
 use crate::ctx::Ctx;
 
-/// The options of a command that takes rich text.
 pub const BODY: [OptionSpec; 3] = [value("body"), value("body-file"), flag("adf")];
 
-/// Every option that reads stdin when it is given `-`.
 const STDIN_OPTIONS: [&str; 4] = ["body-file", "fields-json", "update-json", "history-json"];
 const DEFAULT_LIMIT: u32 = 50;
 const MAX_LIMIT: u32 = 100;
@@ -22,7 +18,6 @@ fn usage(message: &str) -> CliError {
     CliError::Usage(message.to_string())
 }
 
-/// The operand at `index`, which `name` calls it in the usage.
 pub fn operand<'a>(args: &'a ParsedArgs, index: usize, name: &str) -> Result<&'a str, CliError> {
     args.operands()
         .get(index)
@@ -30,13 +25,11 @@ pub fn operand<'a>(args: &'a ParsedArgs, index: usize, name: &str) -> Result<&'a
         .ok_or_else(|| usage(&format!("Missing {name}")))
 }
 
-/// The value of a flag that the command cannot do without.
 pub fn required<'a>(args: &'a ParsedArgs, option: &str) -> Result<&'a str, CliError> {
     args.value(option)
         .ok_or_else(|| usage(&format!("Missing --{option}")))
 }
 
-/// The content of a file, or of stdin for `-`.
 fn source(args: &ParsedArgs, ctx: &mut Ctx, path: &str) -> Result<String, CliError> {
     if path != "-" {
         return fs::read_to_string(path)
@@ -56,7 +49,6 @@ fn source(args: &ParsedArgs, ctx: &mut Ctx, path: &str) -> Result<String, CliErr
     Ok(text)
 }
 
-/// The rich text of `--body` or `--body-file` as ADF.
 pub fn body(args: &ParsedArgs, ctx: &mut Ctx) -> Result<Option<Value>, CliError> {
     let text = match (args.value("body"), args.value("body-file")) {
         (Some(_), Some(_)) => return Err(usage("--body and --body-file cannot be used together")),
@@ -79,7 +71,6 @@ pub fn body(args: &ParsedArgs, ctx: &mut Ctx) -> Result<Option<Value>, CliError>
         })
 }
 
-/// The JSON object in the file that `option` names.
 pub fn json_object(
     args: &ParsedArgs,
     ctx: &mut Ctx,
@@ -117,7 +108,6 @@ pub fn start_at(args: &ParsedArgs) -> Result<u64, CliError> {
     })
 }
 
-/// `group:<name>` or `role:<name>`, split at the first colon.
 pub fn visibility(args: &ParsedArgs) -> Result<Option<Value>, CliError> {
     let Some(text) = args.value("visibility") else {
         return Ok(None);
@@ -130,13 +120,11 @@ pub fn visibility(args: &ParsedArgs) -> Result<Option<Value>, CliError> {
     }
 }
 
-/// A number written with exactly `width` digits.
 fn number(text: &str, width: usize, range: RangeInclusive<u32>) -> Option<&str> {
     let digits = text.len() == width && text.bytes().all(|byte| byte.is_ascii_digit());
     (digits && range.contains(&text.parse().ok()?)).then_some(text)
 }
 
-/// `Z`, `+HH:MM` or `+HHMM` as Jira writes it, `+HHMM`, with what comes before it.
 fn split_zone(text: &str) -> Option<(&str, String)> {
     if let Some(rest) = text.strip_suffix('Z') {
         return Some((rest, "+0000".to_string()));

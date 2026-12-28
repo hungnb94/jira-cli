@@ -25,7 +25,6 @@ pub enum Access {
     Write,
 }
 
-/// One call to the Jira REST API, as data.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ApiRequest {
     pub method: Method,
@@ -64,7 +63,6 @@ impl ApiRequest {
         self
     }
 
-    /// The path with the encoded query.
     pub fn target(&self) -> String {
         let query: Vec<String> = self
             .query

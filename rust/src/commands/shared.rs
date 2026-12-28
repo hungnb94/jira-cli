@@ -96,13 +96,11 @@ pub struct Connection<'a> {
     pub site: String,
 }
 
-/// The transport of the logged in account.
 pub fn connect<'a>(ctx: &mut Ctx<'a>) -> Result<Connection<'a>, CliError> {
     let session = session(ctx)?.ok_or_else(not_logged_in)?;
     connect_session(ctx, session)
 }
 
-/// Like `connect`, for a caller that had to look at the session first.
 pub fn connect_session<'a>(
     ctx: &Ctx<'a>,
     session: Session<'a>,
@@ -125,7 +123,6 @@ pub enum Performed {
     Sent { response: Value, site: String },
 }
 
-/// Sends a write, or only shows it under `--dry-run`, which needs no login and no network.
 pub fn perform(
     args: &ParsedArgs,
     ctx: &mut Ctx,

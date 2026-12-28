@@ -14,7 +14,6 @@ pub struct OptionSpec {
     pub kind: Kind,
 }
 
-/// An option that takes a value.
 pub const fn value(name: &'static str) -> OptionSpec {
     OptionSpec {
         name,
@@ -31,7 +30,6 @@ pub const fn flag(name: &'static str) -> OptionSpec {
     }
 }
 
-/// Accepted by every command and by a line with no command.
 pub const ROOT: &[OptionSpec] = &[
     OptionSpec {
         name: "help",
@@ -59,7 +57,6 @@ impl ParsedArgs {
         self.values.iter().any(|(given, _)| *given == name)
     }
 
-    /// A repeated option keeps its last value.
     pub fn value(&self, name: &str) -> Option<&str> {
         self.values
             .iter()

@@ -9,7 +9,6 @@ use crate::cli_error::CliError;
 use crate::ctx::Ctx;
 use crate::render::{self, string_of};
 
-/// Sends a comment or a worklog and says which one Jira added or updated.
 pub fn send_entry(
     args: &ParsedArgs,
     ctx: &mut Ctx,
@@ -34,7 +33,6 @@ pub fn send_entry(
     Ok(0)
 }
 
-/// Adds a comment to `issue`, or replaces the one with `id`.
 fn write(args: &ParsedArgs, ctx: &mut Ctx, issue: &str, id: Option<&str>) -> Result<i32, CliError> {
     let visibility = visibility(args)?;
     let text = body(args, ctx)?

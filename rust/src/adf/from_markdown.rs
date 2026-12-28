@@ -19,7 +19,6 @@ pub fn from_markdown(text: &str) -> Value {
     json!({"type": "doc", "version": 1, "content": content})
 }
 
-/// Inline nodes of one block, with the marks around the text being added.
 #[derive(Default)]
 struct Inline {
     nodes: Vec<Value>,
@@ -69,7 +68,6 @@ impl Inline {
         self.nodes.push(json!({"type": "hardBreak"}));
     }
 
-    /// Raw HTML, of which only `<br>` means something.
     fn html(&mut self, html: &str) {
         let tag = html.trim().to_ascii_lowercase().replace([' ', '/'], "");
         if tag == "<br>" {
@@ -103,7 +101,6 @@ fn plain_paragraph(text: &str) -> Value {
     paragraph(vec![json!({"type": "text", "text": text})])
 }
 
-/// A paragraph that says the same with `prefix` in front.
 fn prefixed(mut block: Value, prefix: &str) -> Value {
     if block["type"] == "paragraph" {
         let mut inline = Inline::default();
@@ -154,7 +151,6 @@ struct Converter<'a> {
 }
 
 impl<'a> Converter<'a> {
-    /// The blocks up to the end of the containing element.
     fn blocks(&mut self, place: Place) -> Vec<Value> {
         let mut blocks = Vec::new();
         // A tight list item holds inline content with no paragraph around it.
@@ -230,7 +226,6 @@ impl<'a> Converter<'a> {
         }
     }
 
-    /// Adds everything up to the end of the current element.
     fn fill(&mut self, inline: &mut Inline) {
         while let Some(event) = self.events.next() {
             if matches!(event, Event::End(_)) {
@@ -303,7 +298,6 @@ impl<'a> Converter<'a> {
         paragraph(inline.nodes)
     }
 
-    /// The text of a code or HTML block.
     fn raw_text(&mut self) -> String {
         let mut text = String::new();
         for event in self.events.by_ref() {

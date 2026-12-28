@@ -5,15 +5,12 @@ use serde_json::Value;
 use crate::adf::{is_doc, to_markdown};
 use crate::render::{as_markdown, json_text};
 
-/// The parts of an object that name it, in order of preference.
 const NAME_KEYS: [&str; 4] = ["displayName", "name", "value", "key"];
 
-/// The value of a Jira field as text.
 pub fn field_text(value: &Value, notes: &mut BTreeSet<String>) -> String {
     shown_text(value, false, notes)
 }
 
-/// Like `field_text`, but a document stays ADF when `adf` asks for it.
 pub fn shown_text(value: &Value, adf: bool, notes: &mut BTreeSet<String>) -> String {
     match value {
         Value::Null => "none".to_string(),
@@ -48,7 +45,6 @@ pub fn shown_text(value: &Value, adf: bool, notes: &mut BTreeSet<String>) -> Str
     }
 }
 
-/// A value on one line of JSON, with its documents as Markdown unless `adf` keeps them.
 pub fn compact_json(value: &Value, adf: bool, notes: &mut BTreeSet<String>) -> String {
     if adf {
         value.to_string()

@@ -1,6 +1,5 @@
 use crate::commands::Command;
 
-/// How to add the agent skill, as the help and the login tip both say it.
 pub const SKILL_COMMAND: &str = "npx skills add hungnb94/jira-cli --skill jira";
 
 const NOTES: &str = r"The API token is read from a hidden prompt (or the first line of stdin) and stored only in the OS credential
@@ -9,7 +8,6 @@ file as the fallback when no keyring is running).
 
 Add the agent skill (Claude Code, Cursor, Codex …): ";
 
-/// One line per group, in the order of the table.
 pub fn full(commands: &[Command]) -> String {
     let mut groups: Vec<(&str, Vec<String>)> = Vec::new();
     for command in commands {
@@ -41,7 +39,6 @@ pub fn is_group(commands: &[Command], name: &str) -> bool {
         .any(|command| command.path.len() > 1 && command.path[0] == name)
 }
 
-/// The syntax of every command in the group.
 pub fn group(commands: &[Command], name: &str) -> String {
     let lines: String = commands
         .iter()
