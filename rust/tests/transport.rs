@@ -5,8 +5,11 @@ use std::io::{self, Read};
 use std::time::Duration;
 
 use jira::api::attachments::AttachmentClient;
+use jira::api::request::{ApiRequest, Method};
+use jira::api::transport::Transport;
 use jira::ctx::{Http, RawResponse, Request, SendError, SendErrorKind};
 use jira::upload::UploadFile;
+use serde_json::{Value, json};
 
 const API: &str = "https://acme.atlassian.net";
 const MAY_HAVE_APPLIED: &str = "; the change may have been applied; check first";
@@ -190,5 +193,60 @@ fn a_download_retries_the_whole_redirect_chain() {
     assert_eq!(
         *http.sent.borrow(),
         [first.clone(), second.clone(), first, second]
+    );
+}
+
+/// Sends the request through a transport that does not wait between tries.
+fn send(http: &Script, request: &ApiRequest) -> Result<Value, String> {
+    Transport::new(http, API, "me@x.io", "SECRET")
+        .unwrap()
+        .with_sleep(&|_| {})
+        .send(request)
+        .map_err(|error| error.to_string())
+}
+
+#[test]
+fn the_target_encodes_the_query_values() {
+    let request = ApiRequest::get("/rest/api/3/user/search")
+        .with("query", "a b&c")
+        .with("maxResults", "5");
+    assert_eq!(
+        request.target(),
+        "/rest/api/3/user/search?query=a%20b%26c&maxResults=5"
+    );
+}
+
+#[test]
+fn a_read_post_is_retried_and_an_empty_answer_is_null() {
+    let http = Script::new([status(503, None), status(204, None)]);
+    let request = ApiRequest::read_post("/rest/api/3/search/jql", json!({"jql": "x"}));
+    assert_eq!(send(&http, &request), Ok(Value::Null));
+    let sent = format!("POST {API}/rest/api/3/search/jql");
+    assert_eq!(*http.sent.borrow(), [sent.clone(), sent]);
+}
+
+#[test]
+fn a_write_request_is_sent_once() {
+    for reply in [Err(SendErrorKind::TimedOut), status(429, None)] {
+        let http = Script::new([reply]);
+        let request = ApiRequest::write(Method::Put, "/rest/api/3/issue/PROJ-1", json!({}));
+        assert!(send(&http, &request).is_err());
+        assert_eq!(http.count(), 1);
+    }
+}
+
+#[test]
+fn a_jira_error_names_the_request_without_its_query() {
+    let http = Script::new([Ok((
+        400,
+        vec![("Content-Type", "application/json")],
+        r#"{"errorMessages":["bad field"]}"#,
+    ))]);
+    let request = ApiRequest::get("/rest/api/3/issue/PROJ-1").with("fields", "secret");
+    assert_eq!(
+        send(&http, &request),
+        Err(format!(
+            "GET {API}/rest/api/3/issue/PROJ-1 -> HTTP 400: bad field"
+        ))
     );
 }

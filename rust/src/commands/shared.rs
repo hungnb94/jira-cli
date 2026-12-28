@@ -1,10 +1,17 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
 
+use serde_json::Value;
+
+use crate::api::request::ApiRequest;
+use crate::api::transport::Transport;
+use crate::args::ParsedArgs;
+use crate::cli_error::CliError;
 use crate::config::{self, Config};
 use crate::credential_store::{self, BoxedStore, StoreDeps};
 use crate::ctx::Ctx;
 use crate::legacy_jat;
+use crate::render;
 pub use crate::safe_name::printable;
 
 pub struct Session<'a> {
@@ -78,6 +85,53 @@ pub fn session<'a>(ctx: &mut Ctx<'a>) -> Result<Option<Session<'a>>, String> {
         store,
         moved_token,
     }))
+}
+
+pub fn not_logged_in() -> String {
+    "Not logged in. Run: jira auth login --site <name>.atlassian.net --email <email>".to_string()
+}
+
+pub struct Connection<'a> {
+    pub transport: Transport<'a>,
+    pub site: String,
+}
+
+/// The transport of the logged in account.
+pub fn connect<'a>(ctx: &mut Ctx<'a>) -> Result<Connection<'a>, CliError> {
+    let session = session(ctx)?.ok_or_else(not_logged_in)?;
+    let token = session.token()?;
+    let transport = Transport::new(
+        ctx.http,
+        &session.config.api_base,
+        &session.config.email,
+        &token,
+    )?;
+    Ok(Connection {
+        transport,
+        site: session.config.site,
+    })
+}
+
+pub enum Performed {
+    DryRun,
+    Sent { response: Value, site: String },
+}
+
+/// Sends a write, or only shows it under `--dry-run`, which needs no login and no network.
+pub fn perform(
+    args: &ParsedArgs,
+    ctx: &mut Ctx,
+    request: &ApiRequest,
+) -> Result<Performed, CliError> {
+    if args.has("dry-run") {
+        render::dry_run(ctx, request);
+        return Ok(Performed::DryRun);
+    }
+    let Connection { transport, site } = connect(ctx)?;
+    let response = transport
+        .send(request)
+        .map_err(|error| CliError::Failed(error.to_string()))?;
+    Ok(Performed::Sent { response, site })
 }
 
 pub fn fail(ctx: &mut Ctx, message: &str) -> i32 {

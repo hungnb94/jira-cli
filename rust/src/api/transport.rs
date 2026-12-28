@@ -1,11 +1,12 @@
-use std::io::Read;
+use std::io::{Cursor, Read};
 use std::thread;
 use std::time::Duration;
 
 use serde_json::Value;
 
 use crate::api::error::{HttpError, RequestError, read_error_detail};
-use crate::ctx::{Http, RawResponse, Request, SendError, SendErrorKind};
+use crate::api::request::{Access, ApiRequest};
+use crate::ctx::{Body, Http, RawResponse, Request, SendError, SendErrorKind};
 use crate::http::{check_url, without_query};
 use crate::redirect::REDIRECT_STATUSES;
 
@@ -120,21 +121,67 @@ impl<'a> Transport<'a> {
         (&self.email, &self.token)
     }
 
-    pub(crate) fn get_json(&self, path: &str) -> Result<Value, RequestError> {
-        let url = self.url(path);
-        let sent = read_with_retry(self.sleep, || {
-            self.http
-                .send(Request::get(&url, Some(self.basic()), "application/json"))
-        });
-        let response = sent.map_err(|error| RequestError::Other(error.message))?;
-        let response = checked("GET", &url, response)?;
-        let bytes = read_body("GET", &url, response).map_err(RequestError::Other)?;
+    /// An empty answer, as Jira gives to most changes, is `Null`.
+    pub fn send(&self, request: &ApiRequest) -> Result<Value, RequestError> {
+        let url = self.url(&request.target());
+        let bytes = self.exchange(request, &url)?;
+        if bytes.is_empty() {
+            return Ok(Value::Null);
+        }
+        parse_json(&url, &bytes).map_err(RequestError::Other)
+    }
+
+    /// Like `send`, for a caller that cannot do without an answer.
+    pub(crate) fn get_json(&self, request: &ApiRequest) -> Result<Value, RequestError> {
+        let url = self.url(&request.target());
+        let bytes = self.exchange(request, &url)?;
+        parse_json(&url, &bytes).map_err(RequestError::Other)
+    }
+
+    fn exchange(&self, request: &ApiRequest, url: &str) -> Result<Vec<u8>, RequestError> {
+        let method = request.method.as_str();
+        let body = request
+            .body
+            .as_ref()
+            .map(|body| body.to_string().into_bytes());
+        let headers: &[(&str, &str)] = if body.is_some() {
+            &[("Content-Type", "application/json")]
+        } else {
+            &[]
+        };
+        let basic = self.basic();
+        // A read may be sent twice, so each try gets a body of its own.
+        let build = move || Request {
+            method,
+            url,
+            basic: Some(basic),
+            accept: "application/json",
+            headers,
+            body: body.clone().map(|bytes| Body {
+                len: bytes.len() as u64,
+                reader: Box::new(Cursor::new(bytes)),
+            }),
+        };
+        match request.access {
+            Access::Read => {
+                let response = read_with_retry(self.sleep, || self.http.send(build()))
+                    .map_err(|error| RequestError::Other(error.message))?;
+                let response = checked(method, url, response)?;
+                read_body(method, url, response).map_err(RequestError::Other)
+            }
+            Access::Write => self.write_once(build()),
+        }
+    }
+
+    pub(crate) fn write_json(&self, request: Request) -> Result<Value, RequestError> {
+        let url = request.url.to_string();
+        let bytes = self.write_once(request)?;
         parse_json(&url, &bytes).map_err(RequestError::Other)
     }
 
     /// Sends a change exactly once. When the answer is lost the change may still have been made,
     /// and the error says so.
-    pub(crate) fn write_json(&self, request: Request) -> Result<Value, RequestError> {
+    fn write_once(&self, request: Request) -> Result<Vec<u8>, RequestError> {
         let method = request.method.to_string();
         let url = request.url.to_string();
         let response = self.http.send(request).map_err(|error| {
@@ -146,8 +193,7 @@ impl<'a> Transport<'a> {
             RequestError::Other(format!("{error}{note}"))
         })?;
         let response = checked(&method, &url, response)?;
-        let bytes = read_body(&method, &url, response)
-            .map_err(|error| RequestError::Other(format!("{error}{MAY_HAVE_APPLIED}")))?;
-        parse_json(&url, &bytes).map_err(RequestError::Other)
+        read_body(&method, &url, response)
+            .map_err(|error| RequestError::Other(format!("{error}{MAY_HAVE_APPLIED}")))
     }
 }

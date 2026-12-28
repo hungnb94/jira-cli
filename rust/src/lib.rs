@@ -12,6 +12,7 @@ pub mod http;
 pub mod legacy_jat;
 pub mod multipart;
 pub mod redirect;
+pub mod render;
 pub mod safe_name;
 pub mod update;
 pub mod upload;

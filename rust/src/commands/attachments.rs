@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use super::shared::{printable, session};
+use super::shared::{not_logged_in, printable, session};
 use crate::api::attachments::{Attachment, AttachmentClient};
 use crate::api::keys::check_issue_key;
 use crate::args::ParsedArgs;
@@ -10,11 +10,10 @@ use crate::download::{
     DownloadOptions, DownloadResult, DownloadStatus, download_attachments, select_attachments,
 };
 use crate::format::{format_size, js_number};
+use crate::render::json_text;
 use crate::upload::{explain_upload_error, open_upload_files};
 
 const DEFAULT_MAX_MB: f64 = 200.0;
-const NOT_LOGGED_IN: &str =
-    "Not logged in. Run: jira auth login --site <name>.atlassian.net --email <email>";
 
 fn issue_key(args: &ParsedArgs) -> Result<String, String> {
     let key = args
@@ -30,15 +29,11 @@ fn with_client<T>(
     ctx: &mut Ctx,
     work: impl FnOnce(&AttachmentClient) -> Result<T, String>,
 ) -> Result<T, String> {
-    let session = session(ctx)?.ok_or(NOT_LOGGED_IN)?;
+    let session = session(ctx)?.ok_or_else(not_logged_in)?;
     let token = session.token()?;
     let config = &session.config;
     let client = AttachmentClient::new(ctx.http, &config.api_base, &config.email, &token)?;
     work(&client)
-}
-
-fn to_json<T: serde::Serialize>(value: &T) -> String {
-    serde_json::to_string_pretty(value).unwrap_or_default()
 }
 
 fn attachment_row(a: &Attachment) -> String {
@@ -58,7 +53,7 @@ pub fn list(args: &ParsedArgs, ctx: &mut Ctx) -> Result<i32, CliError> {
         Ok(select_attachments(client.list_attachments(&key)?, filter))
     })?;
     if args.has("json") {
-        let _ = writeln!(ctx.out, "{}", to_json(&attachments));
+        let _ = writeln!(ctx.out, "{}", json_text(&attachments));
         return Ok(0);
     }
     if attachments.is_empty() {
@@ -82,7 +77,7 @@ pub fn upload(args: &ParsedArgs, ctx: &mut Ctx) -> Result<i32, CliError> {
             .map_err(|error| explain_upload_error(error, &key))
     })?;
     if args.has("json") {
-        let _ = writeln!(ctx.out, "{}", to_json(&created));
+        let _ = writeln!(ctx.out, "{}", json_text(&created));
         return Ok(0);
     }
     for attachment in &created {
@@ -108,7 +103,7 @@ pub fn get(args: &ParsedArgs, ctx: &mut Ctx) -> Result<i32, CliError> {
     };
     let results = with_client(ctx, |client| download_attachments(client, &key, &options))?;
     if args.has("json") {
-        let _ = writeln!(ctx.out, "{}", to_json(&results));
+        let _ = writeln!(ctx.out, "{}", json_text(&results));
     } else {
         print_results(ctx, &key, &results);
     }

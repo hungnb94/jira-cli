@@ -1,4 +1,5 @@
 use super::shared::{Session, config_path, printable, session, store_deps};
+use crate::api::request::encode_uri_component;
 use crate::args::ParsedArgs;
 use crate::cli_error::CliError;
 use crate::config::{self, Config};
@@ -157,19 +158,6 @@ fn is_email(email: &str) -> bool {
         && domain
             .char_indices()
             .any(|(i, c)| c == '.' && i > 0 && i + 1 < domain.len())
-}
-
-/// Same escaping as JavaScript's `encodeURIComponent`.
-fn encode_uri_component(text: &str) -> String {
-    let mut encoded = String::new();
-    for byte in text.bytes() {
-        if byte.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&byte) {
-            encoded.push(char::from(byte));
-        } else {
-            encoded.push_str(&format!("%{byte:02X}"));
-        }
-    }
-    encoded
 }
 
 fn is_ok(response: &HttpResponse) -> bool {

@@ -7,6 +7,7 @@ use serde_json::Value;
 
 use crate::api::error::{HttpError, RequestError};
 use crate::api::keys::{check_attachment_id, check_issue_key};
+use crate::api::request::ApiRequest;
 use crate::api::transport::{Transport, is_ok, read_with_retry};
 use crate::ctx::{Body, Http, Request, SendError, SendErrorKind};
 use crate::http::{check_url, without_query};
@@ -108,8 +109,9 @@ impl<'a> AttachmentClient<'a> {
 
     pub fn list_attachments(&self, key: &str) -> Result<Vec<Attachment>, String> {
         check_issue_key(key)?;
-        let path = format!("/rest/api/3/issue/{key}?fields=attachment");
-        let issue = self.transport.get_json(&path)?;
+        let request =
+            ApiRequest::get(format!("/rest/api/3/issue/{key}")).with("fields", "attachment");
+        let issue = self.transport.get_json(&request)?;
         match issue
             .get("fields")
             .and_then(|fields| fields.get("attachment"))
