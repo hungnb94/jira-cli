@@ -1,6 +1,6 @@
 //! Moves the login of the old `jat` binary to `jira`.
 
-use std::fs;
+use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 
 use crate::commands::shared::{home_unless_overridden, os_env, printable, store_deps};
@@ -10,6 +10,7 @@ use crate::ctx::Ctx;
 
 const OLD_DIR: &str = "jat";
 const OLD_SERVICE: &str = "jat-jira-token";
+const LOCK_FILE: &str = "move.lock";
 
 pub struct Moved {
     pub config: Config,
@@ -39,6 +40,11 @@ pub fn move_login(ctx: &mut Ctx, new_config: &Path) -> Result<Option<Moved>, Str
     let failed = |reason: &str| failure(reason, &config.site, &config.email);
     let id = config.store.as_deref().unwrap_or(LEGACY_STORE);
     let new_deps = store_deps(ctx).map_err(|reason| failed(&reason))?;
+    let _lock = lock_move(&new_deps.dir).map_err(|reason| failed(&reason))?;
+    // Another run may have moved the login while this one waited for the lock.
+    if new_config.exists() || !old_config.exists() {
+        return Ok(None);
+    }
     let old_deps = StoreDeps {
         runner: new_deps.runner,
         dir: old_dir,
@@ -77,6 +83,18 @@ pub fn move_login(ctx: &mut Ctx, new_config: &Path) -> Result<Option<Moved>, Str
         config: config.clone(),
         token,
     }))
+}
+
+/// Held until dropped; the OS also releases it when the process dies, so a crash blocks nobody.
+fn lock_move(dir: &Path) -> Result<File, String> {
+    let path = dir.join(LOCK_FILE);
+    config::create_private_dir(dir)
+        .and_then(|()| {
+            let mut options = File::options();
+            options.write(true).create(true).truncate(false).open(&path)
+        })
+        .and_then(|file| file.lock().map(|()| file))
+        .map_err(|error| format!("cannot lock {}: {error}", path.display()))
 }
 
 fn failure(reason: &str, site: &str, email: &str) -> String {

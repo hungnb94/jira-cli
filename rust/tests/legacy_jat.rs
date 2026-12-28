@@ -4,6 +4,9 @@ use std::fs;
 use std::io;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Mutex, mpsc};
+use std::thread;
+use std::time::Duration;
 
 use jira::ctx::{
     Ctx, Http, Invocation, Platform, RawResponse, Request, RunResult, Runner, SendError,
@@ -347,4 +350,68 @@ fn a_move_finished_by_another_run_is_not_undone() {
     assert_eq!((code, err.as_str()), (0, ""), "{out}");
     assert!(dir.new_config().exists());
     assert_eq!(runner.keyring.services(), [NEW_SERVICE]);
+}
+
+/// Starts a second run while the first one is reading the old token.
+struct SecondRunMidway<'a> {
+    keyring: &'a Mutex<Keyring>,
+    start: mpsc::Sender<()>,
+    finished: &'a mpsc::Receiver<(i32, String, String)>,
+    started: Cell<bool>,
+}
+
+impl Runner for SecondRunMidway<'_> {
+    fn run(&self, invocation: &Invocation) -> io::Result<RunResult> {
+        if !self.started.replace(true) {
+            self.start.send(()).unwrap();
+            let early = self.finished.recv_timeout(Duration::from_millis(300));
+            assert!(early.is_err(), "the second run must wait: {early:?}");
+        }
+        self.keyring.lock().unwrap().run(invocation)
+    }
+}
+
+struct SharedKeyring<'a>(&'a Mutex<Keyring>);
+
+impl Runner for SharedKeyring<'_> {
+    fn run(&self, invocation: &Invocation) -> io::Result<RunResult> {
+        self.0.lock().unwrap().run(invocation)
+    }
+}
+
+#[test]
+fn a_second_run_waits_for_the_move_and_then_uses_the_new_login() {
+    let dir = TempDir::with_jat_login("keychain", true);
+    let keyring = Mutex::new(Keyring::holding_the_old_token());
+    let (start, started) = mpsc::channel();
+    let (finish, finished) = mpsc::channel();
+    thread::scope(|scope| {
+        let (dir, keyring) = (&dir, &keyring);
+        scope.spawn(move || {
+            started.recv().unwrap();
+            finish.send(status(dir, &SharedKeyring(keyring))).unwrap();
+        });
+        let first = SecondRunMidway {
+            keyring,
+            start,
+            finished: &finished,
+            started: Cell::new(false),
+        };
+        assert_moved(dir, &status(dir, &first));
+        let (code, out, err) = finished.recv().unwrap();
+        assert_eq!((code, err.as_str()), (0, ""), "{out}");
+        assert!(out.contains("token stored: yes"), "{out}");
+    });
+    assert_eq!(keyring.lock().unwrap().services(), [NEW_SERVICE]);
+}
+
+#[test]
+fn without_a_jat_login_nothing_is_created() {
+    let dir = TempDir::new();
+    let (code, out, err) = status(&dir, &Keyring::default());
+    assert_eq!(
+        (code, out.as_str(), err.as_str()),
+        (1, "Not logged in.\n", "")
+    );
+    assert!(!dir.0.join("jira").exists());
 }
