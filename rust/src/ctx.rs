@@ -116,28 +116,33 @@ pub trait Http {
         let response = self
             .send(Request::get(url, basic, "application/json"))
             .map_err(|error| error.message)?;
-        let status = response.status;
-        if (300..400).contains(&status) {
-            return Err(format!(
-                "GET {url} redirected (HTTP {status}); redirects are not followed"
-            ));
-        }
-        let mut bytes = Vec::new();
-        response
-            .body
-            .take(MAX_GET_BODY + 1)
-            .read_to_end(&mut bytes)
-            .map_err(|error| format!("GET {url} failed: {error}"))?;
-        if bytes.len() as u64 > MAX_GET_BODY {
-            return Err(format!(
-                "GET {url} failed: body exceeds {MAX_GET_BODY} bytes"
-            ));
-        }
-        Ok(HttpResponse {
-            status,
-            body: String::from_utf8_lossy(&bytes).into_owned(),
-        })
+        read_get(url, response)
     }
+}
+
+/// Reads the answer to a `GET` as text; a redirect or an oversized body is an error.
+pub(crate) fn read_get(url: &str, response: RawResponse) -> Result<HttpResponse, String> {
+    let status = response.status;
+    if (300..400).contains(&status) {
+        return Err(format!(
+            "GET {url} redirected (HTTP {status}); redirects are not followed"
+        ));
+    }
+    let mut bytes = Vec::new();
+    response
+        .body
+        .take(MAX_GET_BODY + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|error| format!("GET {url} failed: {error}"))?;
+    if bytes.len() as u64 > MAX_GET_BODY {
+        return Err(format!(
+            "GET {url} failed: body exceeds {MAX_GET_BODY} bytes"
+        ));
+    }
+    Ok(HttpResponse {
+        status,
+        body: String::from_utf8_lossy(&bytes).into_owned(),
+    })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
