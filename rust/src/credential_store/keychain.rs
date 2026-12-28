@@ -9,11 +9,16 @@ const USER_PROMPT_TIMEOUT_MS: u64 = 120_000;
 /// The macOS Keychain through `security`.
 pub struct KeychainStore<'a> {
     runner: &'a dyn Runner,
+    service: &'static str,
 }
 
 impl<'a> KeychainStore<'a> {
     pub fn new(runner: &'a dyn Runner) -> Self {
-        Self { runner }
+        Self::for_service(runner, SERVICE)
+    }
+
+    pub fn for_service(runner: &'a dyn Runner, service: &'static str) -> Self {
+        Self { runner, service }
     }
 
     fn security(
@@ -50,7 +55,14 @@ impl CredentialStore for KeychainStore<'_> {
     fn read(&self, account: &str) -> Result<String, StoreError> {
         assert_safe("account", account)?;
         let result = self.security(
-            &["find-generic-password", "-s", SERVICE, "-a", account, "-w"],
+            &[
+                "find-generic-password",
+                "-s",
+                self.service,
+                "-a",
+                account,
+                "-w",
+            ],
             None,
             Some(USER_PROMPT_TIMEOUT_MS),
         )?;
@@ -68,7 +80,7 @@ impl CredentialStore for KeychainStore<'_> {
     fn has(&self, account: &str) -> Result<bool, StoreError> {
         assert_safe("account", account)?;
         let result = self.security(
-            &["find-generic-password", "-s", SERVICE, "-a", account],
+            &["find-generic-password", "-s", self.service, "-a", account],
             None,
             None,
         )?;
@@ -84,7 +96,8 @@ impl CredentialStore for KeychainStore<'_> {
         self.delete(account)?;
         let trust = if prompt_on_read { " -T \"\"" } else { "" };
         let command = format!(
-            "add-generic-password -s \"{SERVICE}\" -a \"{account}\"{trust} -w \"{token}\"\n"
+            "add-generic-password -s \"{}\" -a \"{account}\"{trust} -w \"{token}\"\n",
+            self.service
         );
         let result = self.security(&["-i"], Some(command), None)?;
         if result.code != Some(0) {
@@ -104,7 +117,7 @@ impl CredentialStore for KeychainStore<'_> {
     fn delete(&self, account: &str) -> Result<bool, StoreError> {
         assert_safe("account", account)?;
         let result = self.security(
-            &["delete-generic-password", "-s", SERVICE, "-a", account],
+            &["delete-generic-password", "-s", self.service, "-a", account],
             None,
             None,
         )?;

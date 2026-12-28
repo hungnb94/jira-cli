@@ -9,6 +9,7 @@ pub mod download;
 pub mod format;
 pub mod hidden_input;
 pub mod http;
+pub mod legacy_jat;
 pub mod multipart;
 pub mod redirect;
 pub mod safe_name;

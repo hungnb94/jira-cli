@@ -34,6 +34,7 @@ fn temp_home(name: &str) -> PathBuf {
 fn jira(args: &[&str], config_home: &Path) -> Outcome {
     let output = Command::new(env!("CARGO_BIN_EXE_jira"))
         .args(args)
+        .env_remove("JAT_CONFIG")
         .env("XDG_CONFIG_HOME", config_home)
         .env("JIRA_CONFIG", config_home.join("jira").join("config.json"))
         .output()

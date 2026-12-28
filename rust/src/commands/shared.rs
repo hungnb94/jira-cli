@@ -4,11 +4,26 @@ use std::path::PathBuf;
 use crate::config::{self, Config};
 use crate::credential_store::{self, BoxedStore, StoreDeps};
 use crate::ctx::Ctx;
+use crate::legacy_jat;
 pub use crate::safe_name::printable;
 
 pub struct Session<'a> {
     pub config: Config,
     pub store: BoxedStore<'a>,
+    /// Set when this run moved the login, so the token is not read a second time.
+    moved_token: Option<String>,
+}
+
+impl Session<'_> {
+    pub fn token(&self) -> Result<String, String> {
+        match &self.moved_token {
+            Some(token) => Ok(token.clone()),
+            None => self
+                .store
+                .read(&self.config.email)
+                .map_err(|error| error.to_string()),
+        }
+    }
 }
 
 pub fn os_env<'a>(ctx: &'a Ctx) -> impl Fn(&str) -> Option<OsString> + 'a {
@@ -42,15 +57,27 @@ pub fn config_path(ctx: &Ctx) -> Result<PathBuf, String> {
     Ok(config::config_path(os_env(ctx), &home))
 }
 
-/// `Ok(None)` means not logged in.
-pub fn session<'a>(ctx: &Ctx<'a>) -> Result<Option<Session<'a>>, String> {
-    let Some(config) =
-        config::load_config(&config_path(ctx)?).map_err(|error| error.to_string())?
-    else {
-        return Ok(None);
+/// `Ok(None)` means not logged in. Without a config of its own, moves the `jat` login over.
+pub fn session<'a>(ctx: &mut Ctx<'a>) -> Result<Option<Session<'a>>, String> {
+    let path = config_path(ctx)?;
+    let load = || config::load_config(&path).map_err(|error| error.to_string());
+    let (config, moved_token) = match load()? {
+        Some(config) => (config, None),
+        None => match legacy_jat::move_login(ctx, &path)? {
+            Some(moved) => (moved.config, Some(moved.token)),
+            // Another run may have finished the move in the meantime.
+            None => match load()? {
+                Some(config) => (config, None),
+                None => return Ok(None),
+            },
+        },
     };
     let store = credential_store::configured_store(&config, &store_deps(ctx)?)?;
-    Ok(Some(Session { config, store }))
+    Ok(Some(Session {
+        config,
+        store,
+        moved_token,
+    }))
 }
 
 pub fn fail(ctx: &mut Ctx, message: &str) -> i32 {

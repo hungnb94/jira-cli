@@ -27,11 +27,16 @@ fn no_keyring(stderr: &str) -> bool {
 /// The Linux keyring through `secret-tool`.
 pub struct SecretServiceStore<'a> {
     runner: &'a dyn Runner,
+    service: &'static str,
 }
 
 impl<'a> SecretServiceStore<'a> {
     pub fn new(runner: &'a dyn Runner) -> Self {
-        Self { runner }
+        Self::for_service(runner, SERVICE)
+    }
+
+    pub fn for_service(runner: &'a dyn Runner, service: &'static str) -> Self {
+        Self { runner, service }
     }
 
     fn secret_tool(
@@ -60,7 +65,7 @@ impl<'a> SecretServiceStore<'a> {
     fn lookup(&self, account: &str) -> Result<String, StoreError> {
         assert_safe("account", account)?;
         let result = self.secret_tool(
-            &["lookup", "service", SERVICE, "account", account],
+            &["lookup", "service", self.service, "account", account],
             None,
             Some(UNLOCK_PROMPT_TIMEOUT_MS),
         )?;
@@ -104,7 +109,7 @@ impl CredentialStore for SecretServiceStore<'_> {
         assert_safe("token", token)?;
         let label = format!("--label={LABEL}");
         let result = self.secret_tool(
-            &["store", &label, "service", SERVICE, "account", account],
+            &["store", &label, "service", self.service, "account", account],
             Some(token),
             Some(UNLOCK_PROMPT_TIMEOUT_MS),
         )?;
@@ -132,7 +137,7 @@ impl CredentialStore for SecretServiceStore<'_> {
             return Ok(false);
         }
         let result = self.secret_tool(
-            &["clear", "service", SERVICE, "account", account],
+            &["clear", "service", self.service, "account", account],
             None,
             None,
         )?;

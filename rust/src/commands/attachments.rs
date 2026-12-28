@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use super::shared::{Session, printable, session};
+use super::shared::{printable, session};
 use crate::api::attachments::{Attachment, AttachmentClient};
 use crate::api::keys::check_issue_key;
 use crate::args::ParsedArgs;
@@ -27,13 +27,12 @@ fn issue_key(args: &ParsedArgs) -> Result<String, String> {
 }
 
 fn with_client<T>(
-    ctx: &Ctx,
+    ctx: &mut Ctx,
     work: impl FnOnce(&AttachmentClient) -> Result<T, String>,
 ) -> Result<T, String> {
-    let Session { config, store } = session(ctx)?.ok_or(NOT_LOGGED_IN)?;
-    let token = store
-        .read(&config.email)
-        .map_err(|error| error.to_string())?;
+    let session = session(ctx)?.ok_or(NOT_LOGGED_IN)?;
+    let token = session.token()?;
+    let config = &session.config;
     let client = AttachmentClient::new(ctx.http, &config.api_base, &config.email, &token)?;
     work(&client)
 }

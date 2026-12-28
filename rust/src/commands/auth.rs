@@ -11,7 +11,7 @@ const SKILL_HINT: &str =
 const TOKEN_REJECTED: &str = "Token rejected. Check the email, the token, and that it has scopes read:jira-work and read:jira-user";
 
 pub fn status(_args: &ParsedArgs, ctx: &mut Ctx) -> Result<i32, CliError> {
-    let Some(Session { config, store }) = session(ctx)? else {
+    let Some(Session { config, store, .. }) = session(ctx)? else {
         let _ = writeln!(ctx.out, "Not logged in.");
         return Ok(1);
     };
@@ -42,7 +42,7 @@ pub fn render_status(config: &Config, label: &str, stored: bool) -> String {
 }
 
 pub fn logout(_args: &ParsedArgs, ctx: &mut Ctx) -> Result<i32, CliError> {
-    let Some(Session { config, store }) = session(ctx)? else {
+    let Some(Session { config, store, .. }) = session(ctx)? else {
         let _ = writeln!(ctx.out, "Not logged in.");
         return Ok(0);
     };
