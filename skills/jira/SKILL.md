@@ -15,6 +15,8 @@ print, or pass the token.
 - [writing.md](writing.md): create or edit a ticket, comment, log work, move a ticket, link tickets, upload
   files. Read it before running any command that changes Jira.
 
+If the task needs a ticket key or project key and none was given, ask the user. Do not guess one.
+
 ## Credential rules (hard)
 
 - Do not look for, open, read, copy, or upload the stored credentials of `jira` or its config directory by any
