@@ -64,6 +64,7 @@ jira worklog edit PROJ-123 <worklog-id> --time 3h --dry-run
 ```
 
 - `--visibility group:<name>` or `role:<name>` limits who sees a comment or worklog.
+- To edit a restricted comment or worklog, pass `--visibility` again. Leaving it out may remove the restriction.
 - `--started` needs a time zone (`Z`, `+07:00` or `+0700`).
 - `jira issue get <KEY> --fields comment` shows comment ids.
 

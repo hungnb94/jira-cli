@@ -134,6 +134,7 @@ jira --version                                           # installed version, e.
 - **Output** is compact text with rich text as Markdown. `--json` prints JSON; add `--adf` to keep Atlassian Document Format. ADF content that Markdown cannot express prints as a note such as `[image: login.png]`, with a warning to use `--json --adf` before editing it.
 - **Input**: `--body <text>`, `--body-file <file>` or `--body-file -` take Markdown, or ADF with `--adf`. `--fields-json`, `--update-json` and `--history-json` take a JSON object from a file or `-`.
 - **Writes** run at once and there is no undo. `--dry-run` prints what would be sent, without a login or a request.
+- **Restricted entries**: when editing a restricted comment or worklog with `comment edit` or `worklog edit`, pass `--visibility` again. Leaving it out may remove the restriction.
 - **Network**: connecting and waiting for an answer are limited to 30 seconds. A read is retried once on a network error, 429 or 503. A write is never sent twice; when its answer is lost the message says `the change may have been applied; check first`.
 - **Exit codes**: 0 done, 1 failed, 2 wrong command line. Parse errors of `auth`, `attachment` and `update` exit 1.
 
