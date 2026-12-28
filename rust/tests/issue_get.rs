@@ -205,3 +205,16 @@ fn documents_inside_a_field_object_print_as_markdown_unless_adf_is_asked_for() {
     assert!(result.out.contains(&comment.to_string()), "{}", result.out);
     assert_eq!(result.err, "");
 }
+
+#[test]
+fn spaces_in_fields_are_not_sent() {
+    let argv = ["issue", "get", "PROJ-1", "--fields", "summary, status"];
+    let result = run(&argv, &[(200, &issue())]);
+    assert_eq!(
+        result.requests(),
+        [format!(
+            "GET {API}/rest/api/3/issue/PROJ-1?fields=summary%2Cstatus"
+        )]
+    );
+    assert!(result.out.contains("status: Open"), "{}", result.out);
+}

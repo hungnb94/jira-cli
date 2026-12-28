@@ -150,3 +150,13 @@ fn count_goes_with_no_option_that_shapes_the_issues() {
         assert!(result.sent.is_empty());
     }
 }
+
+#[test]
+fn spaces_and_empty_names_in_fields_are_dropped() {
+    let argv = ["issue", "search", JQL, "--fields", "summary, status,,"];
+    let result = run(&argv, &[(200, PAGE)]);
+    assert_eq!(
+        result.sent[0].body.as_ref().unwrap()["fields"],
+        json!(["summary", "status"])
+    );
+}

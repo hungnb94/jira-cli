@@ -31,9 +31,17 @@ const OWN_SECTION: [&str; 3] = ["summary", "description", "comment"];
 /// Parts of an issue that the text output shows in its own way or has no use for.
 const ISSUE_KEYS: [&str; 5] = ["expand", "id", "key", "self", "fields"];
 
+/// The field names of a comma separated list, as typed with or without spaces.
+fn field_names(list: &str) -> impl Iterator<Item = &str> {
+    list.split(',')
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+}
+
 fn get_request(args: &ParsedArgs, issue: &str) -> ApiRequest {
-    let mut request = ApiRequest::get(format!("/rest/api/3/issue/{issue}"))
-        .with("fields", args.value("fields").unwrap_or(GET_FIELDS));
+    let fields: Vec<&str> = field_names(args.value("fields").unwrap_or(GET_FIELDS)).collect();
+    let mut request =
+        ApiRequest::get(format!("/rest/api/3/issue/{issue}")).with("fields", fields.join(","));
     for (option, parameter) in [("expand", "expand"), ("properties", "properties")] {
         if let Some(value) = args.value(option) {
             request = request.with(parameter, value);
@@ -92,7 +100,7 @@ fn field_order<'a>(asked: &'a str, fields: &'a Value) -> Vec<&'a str> {
         .into_iter()
         .flat_map(|map| map.keys().map(String::as_str));
     let mut names: Vec<&str> = Vec::new();
-    for name in asked.split(',').chain(others) {
+    for name in field_names(asked).chain(others) {
         if returned.is_some_and(|map| map.contains_key(name)) && !names.contains(&name) {
             names.push(name);
         }
@@ -156,11 +164,7 @@ fn print_comments(ctx: &mut Ctx, page: &Value, adf: bool, notes: &mut BTreeSet<S
 }
 
 fn search_body(args: &ParsedArgs, jql: &str) -> Result<Value, CliError> {
-    let fields: Vec<&str> = args
-        .value("fields")
-        .unwrap_or(SEARCH_FIELDS)
-        .split(',')
-        .collect();
+    let fields: Vec<&str> = field_names(args.value("fields").unwrap_or(SEARCH_FIELDS)).collect();
     let mut body = json!({"jql": jql, "fields": fields, "maxResults": limit(args)?});
     if let Some(token) = args.value("page-token") {
         body["nextPageToken"] = token.into();
