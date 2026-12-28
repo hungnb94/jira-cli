@@ -113,7 +113,7 @@ fn transition_run_as_json_names_the_issue_and_the_transition() {
 #[test]
 fn a_transition_name_stops_before_anything_is_sent() {
     for extra in [&[][..], &["--dry-run"]] {
-        let argv = [&["transition", "run", "proj-1", "Done"], extra].concat();
+        let argv = [&["transition", "run", "proj-1", "Done"][..], extra].concat();
         let result = run(&argv, &[]);
         assert_eq!(
             (result.code, result.err.as_str()),
