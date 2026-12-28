@@ -7,7 +7,7 @@ use crate::api::request::{ApiRequest, Method};
 use crate::args::ParsedArgs;
 use crate::cli_error::CliError;
 use crate::ctx::Ctx;
-use crate::render;
+use crate::render::{self, array_of, string_of};
 
 pub fn list(args: &ParsedArgs, ctx: &mut Ctx) -> Result<i32, CliError> {
     let issue = issue_key_or_id(operand(args, 0, "<KEY>")?)?;
@@ -31,22 +31,16 @@ pub fn list(args: &ParsedArgs, ctx: &mut Ctx) -> Result<i32, CliError> {
         render::json(ctx, &found, args.has("adf"));
         return Ok(0);
     }
-    let transitions = found["transitions"]
-        .as_array()
-        .map(Vec::as_slice)
-        .unwrap_or_default();
+    let transitions = array_of(&found["transitions"]);
     if transitions.is_empty() {
         render::line(ctx, &format!("{issue} has no transitions."));
     }
     for transition in transitions {
-        let mut cells: Vec<String> = [
-            &transition["id"],
-            &transition["name"],
-            &transition["to"]["name"],
-        ]
-        .iter()
-        .map(|value| value.as_str().unwrap_or_default().to_string())
-        .collect();
+        let mut cells = vec![
+            string_of(&transition["id"]),
+            string_of(&transition["name"]),
+            string_of(&transition["to"]["name"]),
+        ];
         if transition["isAvailable"] == false {
             cells.push("unavailable".to_string());
         }

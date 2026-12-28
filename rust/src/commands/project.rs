@@ -6,25 +6,17 @@ use crate::api::request::{ApiRequest, encode_uri_component};
 use crate::args::ParsedArgs;
 use crate::cli_error::CliError;
 use crate::ctx::Ctx;
-use crate::render;
+use crate::render::{self, array_of, string_of};
 
 const ACTIONS: [&str; 4] = ["view", "browse", "edit", "create"];
 
-fn text(value: &Value) -> String {
-    value.as_str().unwrap_or_default().to_string()
-}
-
-fn array(value: &Value) -> &[Value] {
-    value.as_array().map(Vec::as_slice).unwrap_or_default()
-}
-
 /// `<id>:<name>` of each item, for one column.
 fn id_names(items: &Value) -> String {
-    let pairs: Vec<String> = array(items)
+    let pairs: Vec<String> = array_of(items)
         .iter()
         .map(|item| {
             let name = item["name"].as_str().or_else(|| item["value"].as_str());
-            format!("{}:{}", text(&item["id"]), name.unwrap_or_default())
+            format!("{}:{}", string_of(&item["id"]), name.unwrap_or_default())
         })
         .collect();
     pairs.join(", ")
@@ -66,15 +58,15 @@ pub fn list(args: &ParsedArgs, ctx: &mut Ctx) -> Result<i32, CliError> {
         render::json(ctx, &page, false);
         return Ok(0);
     }
-    let projects = array(&page["values"]);
+    let projects = array_of(&page["values"]);
     if projects.is_empty() {
         render::line(ctx, "No projects match.");
     }
     for project in projects {
         let mut cells = vec![
-            text(&project["key"]),
-            text(&project["id"]),
-            text(&project["name"]),
+            string_of(&project["key"]),
+            string_of(&project["id"]),
+            string_of(&project["name"]),
         ];
         if args.has("issue-types") {
             cells.push(id_names(&project["issueTypes"]));
@@ -118,12 +110,12 @@ pub fn types(args: &ParsedArgs, ctx: &mut Ctx) -> Result<i32, CliError> {
         render::json(ctx, &page, false);
         return Ok(0);
     }
-    let types = array(&page[list_name(&page, "issueTypes")]);
+    let types = array_of(&page[list_name(&page, "issueTypes")]);
     if types.is_empty() {
         render::line(ctx, &format!("{project} has no issue types."));
     }
     for issue_type in types {
-        let mut cells = vec![text(&issue_type["id"]), text(&issue_type["name"])];
+        let mut cells = vec![string_of(&issue_type["id"]), string_of(&issue_type["name"])];
         if issue_type["subtask"] == true {
             cells.push("subtask".to_string());
         }
@@ -142,11 +134,11 @@ fn field_cells(field: &Value) -> Vec<String> {
     };
     let mut cells = vec![
         id.unwrap_or_default().to_string(),
-        text(&field["name"]),
+        string_of(&field["name"]),
         required.to_string(),
-        text(&field["schema"]["type"]),
+        string_of(&field["schema"]["type"]),
     ];
-    if !array(&field["allowedValues"]).is_empty() {
+    if !array_of(&field["allowedValues"]).is_empty() {
         cells.push(id_names(&field["allowedValues"]));
     }
     cells
@@ -163,7 +155,7 @@ pub fn fields(args: &ParsedArgs, ctx: &mut Ctx) -> Result<i32, CliError> {
     );
     let (mut page, start) = createmeta(args, ctx, path)?;
     let name = list_name(&page, "fields");
-    let mut fields = array(&page[name]).to_vec();
+    let mut fields = array_of(&page[name]).to_vec();
     // The next page starts after what Jira returned, not after what is shown.
     let returned = fields.len();
     if !args.has("all") {

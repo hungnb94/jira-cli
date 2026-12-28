@@ -25,6 +25,16 @@ pub fn json_text(value: &impl Serialize) -> String {
     safe
 }
 
+/// The string in `value`, or nothing when it holds none.
+pub fn string_of(value: &Value) -> String {
+    value.as_str().unwrap_or_default().to_string()
+}
+
+/// The items of `value`, none when it is not an array.
+pub fn array_of(value: &Value) -> &[Value] {
+    value.as_array().map(Vec::as_slice).unwrap_or_default()
+}
+
 /// One line that cannot drive the terminal.
 pub fn line(ctx: &mut Ctx, text: &str) {
     let _ = writeln!(ctx.out, "{}", printable(text));
