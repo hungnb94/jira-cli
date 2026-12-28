@@ -1,19 +1,24 @@
 use std::collections::BTreeSet;
+use std::thread;
 
 use serde_json::Value;
 
 use super::input::operand;
-use super::shared::{Connection, connect};
-use crate::api::keys::issue_key_or_id;
-use crate::api::request::ApiRequest;
+use super::shared::{Connection, connect_session, not_logged_in, session};
+use crate::api::keys::IssueRef;
+use crate::api::request::{ApiRequest, encode_uri_component};
+use crate::api::site::cloud_id;
 use crate::args::ParsedArgs;
 use crate::cli_error::CliError;
+use crate::config::Config;
 use crate::ctx::Ctx;
 use crate::render::fields::{compact_json, shown_text};
 use crate::render::{self, cell};
 
 /// What `issue get` asks for without `--fields`.
 const GET_FIELDS: &str = "summary,description,status,issuetype,priority,labels,components,assignee,reporter,created,updated,resolution,project";
+/// Where scoped tokens go; the cloud id follows.
+const GATEWAY: &str = "https://api.atlassian.com/ex/jira/";
 /// Fields that do not print as a `name: value` line.
 const OWN_SECTION: [&str; 3] = ["summary", "description", "comment"];
 /// Parts of an issue that the text output shows in its own way or has no use for.
@@ -39,15 +44,36 @@ fn get_request(args: &ParsedArgs, issue: &str) -> ApiRequest {
     request
 }
 
+/// An ARI of another cloud would silently read an unrelated issue with the same id.
+fn check_cloud(ctx: &Ctx, config: &Config, ari: &str, wanted: &str) -> Result<(), String> {
+    // A gateway login already holds its cloud id; a direct one has to ask the site.
+    let cloud = match config.api_base.strip_prefix(GATEWAY) {
+        Some(cloud) => cloud.trim_end_matches('/').to_string(),
+        None => encode_uri_component(&cloud_id(ctx.http, &config.site, &thread::sleep)?),
+    };
+    if cloud == encode_uri_component(wanted) {
+        return Ok(());
+    }
+    Err(format!(
+        "{ari} belongs to cloud {wanted}, but you are logged in to {} (cloud {cloud})",
+        config.site
+    ))
+}
+
 pub fn get(args: &ParsedArgs, ctx: &mut Ctx) -> Result<i32, CliError> {
-    let issue = issue_key_or_id(operand(args, 0, "<KEY|ID>")?)?;
-    let request = get_request(args, &issue);
-    let Connection { transport, site } = connect(ctx)?;
+    let given = operand(args, 0, "<KEY|ID|ARI>")?;
+    let issue = IssueRef::parse(given)?;
+    let request = get_request(args, issue.id_or_key());
+    let session = session(ctx)?.ok_or_else(not_logged_in)?;
+    if let IssueRef::Ari { cloud_id, .. } = &issue {
+        check_cloud(ctx, &session.config, given, cloud_id)?;
+    }
+    let Connection { transport, site } = connect_session(ctx, session)?;
     let found = transport.get_json(&request)?;
     if args.has("json") {
         render::json(ctx, &found, args.has("adf"));
     } else {
-        print_issue(args, ctx, &found, &issue, &site);
+        print_issue(args, ctx, &found, issue.id_or_key(), &site);
     }
     Ok(0)
 }

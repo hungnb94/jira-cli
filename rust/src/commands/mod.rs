@@ -95,7 +95,7 @@ pub const COMMANDS: &[Command] = &[
             flag("adf"),
             flag("json"),
         ],
-        usage: "jira issue get <KEY|ID> [--fields <a,b>] [--expand <a,b>] [--properties <a,b>] [--fields-by-keys] [--fail-fast] [--update-history] [--adf] [--json]",
+        usage: "jira issue get <KEY|ID|ARI> [--fields <a,b>] [--expand <a,b>] [--properties <a,b>] [--fields-by-keys] [--fail-fast] [--update-history] [--adf] [--json]",
         max_operands: 1,
         syntax_exit: SYNTAX_EXIT,
         run: issue::get,

@@ -1,6 +1,6 @@
 mod common;
 
-use common::{API, run};
+use common::{API, run, run_against};
 use serde_json::{Value, json};
 
 const DEFAULT_FIELDS: &str = "summary%2Cdescription%2Cstatus%2Cissuetype%2Cpriority%2Clabels%2Ccomponents%2Cassignee%2Creporter%2Ccreated%2Cupdated%2Cresolution%2Cproject";
@@ -120,4 +120,66 @@ fn a_bad_key_is_refused_before_anything_is_sent() {
     );
     let result = run(&["issue", "get"], &[]);
     assert_eq!(result.code, 2);
+}
+
+const ARI: &str = "ari:cloud:jira:c-1:issue/10001";
+const FOUND: &str = r#"{"key":"PROJ-1","fields":{}}"#;
+
+#[test]
+fn an_ari_of_the_site_takes_two_requests_on_a_direct_login() {
+    let result = run(
+        &["issue", "get", ARI],
+        &[(200, r#"{"cloudId":"c-1"}"#), (200, FOUND)],
+    );
+    assert_eq!(result.code, 0);
+    assert_eq!(
+        result.requests(),
+        [
+            "GET https://acme.atlassian.net/_edge/tenant_info".to_string(),
+            format!("GET {API}/rest/api/3/issue/10001?fields={DEFAULT_FIELDS}"),
+        ]
+    );
+    assert_eq!(result.sent[0].basic, None);
+}
+
+#[test]
+fn an_ari_takes_one_request_through_the_gateway() {
+    let gateway = "https://api.atlassian.com/ex/jira/c-1";
+    let result = run_against(gateway, &["issue", "get", ARI], &[(200, FOUND)]);
+    assert_eq!(result.code, 0);
+    assert_eq!(
+        result.requests(),
+        [format!(
+            "GET {gateway}/rest/api/3/issue/10001?fields={DEFAULT_FIELDS}"
+        )]
+    );
+}
+
+#[test]
+fn an_ari_of_another_cloud_stops_before_jira_is_asked() {
+    let gateway = "https://api.atlassian.com/ex/jira/c-2";
+    let result = run_against(gateway, &["issue", "get", ARI], &[]);
+    assert_eq!(
+        (result.code, result.err.as_str()),
+        (
+            1,
+            "jira: ari:cloud:jira:c-1:issue/10001 belongs to cloud c-1, but you are logged in to acme.atlassian.net (cloud c-2)\n"
+        )
+    );
+    assert!(result.sent.is_empty());
+}
+
+#[test]
+fn other_aris_are_not_supported() {
+    for ari in [
+        "ari:cloud:confluence:c-1:page/1",
+        "ari:cloud:jira:c-1:issue/PROJ-1",
+        "ari:cloud:jira::issue/1",
+    ] {
+        let result = run(&["issue", "get", ari], &[]);
+        assert_eq!(
+            (result.code, result.err),
+            (1, format!("jira: Unsupported ARI: {ari}\n"))
+        );
+    }
 }
