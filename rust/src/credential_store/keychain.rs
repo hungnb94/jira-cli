@@ -3,7 +3,7 @@ use super::{CredentialStore, StoreError, exit_code, run_tool};
 use crate::ctx::{Invocation, RunResult, Runner};
 
 const SECURITY: &str = "/usr/bin/security";
-const SERVICE: &str = "jat-jira-token";
+const SERVICE: &str = "jira-api-token";
 const ITEM_NOT_FOUND: i32 = 44;
 const USER_PROMPT_TIMEOUT_MS: u64 = 120_000;
 

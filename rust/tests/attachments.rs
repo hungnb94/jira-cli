@@ -29,17 +29,17 @@ impl TempDir {
 
     fn logged_in() -> Self {
         let dir = Self::new();
-        let jat = dir.0.join("jat");
-        fs::create_dir_all(&jat).unwrap();
+        let jira = dir.0.join("jira");
+        fs::create_dir_all(&jira).unwrap();
         let config = json!({
             "site": "acme.atlassian.net",
             "email": ACCOUNT,
             "apiBase": API,
             "store": "file",
         });
-        fs::write(jat.join("config.json"), config.to_string()).unwrap();
+        fs::write(jira.join("config.json"), config.to_string()).unwrap();
         fs::write(
-            jat.join("token.json"),
+            jira.join("token.json"),
             format!("{{\"accounts\":{{\"{ACCOUNT}\":\"secret-token\"}}}}\n"),
         )
         .unwrap();

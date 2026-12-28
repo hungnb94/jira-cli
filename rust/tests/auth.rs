@@ -20,8 +20,8 @@ impl TempDir {
         Self(dir)
     }
 
-    fn jat_dir(&self) -> PathBuf {
-        self.0.join("jat")
+    fn jira_dir(&self) -> PathBuf {
+        self.0.join("jira")
     }
 
     fn write_config(&self, store: Option<&str>, silent_read: Option<bool>) {
@@ -36,13 +36,13 @@ impl TempDir {
         if let Some(silent_read) = silent_read {
             config["silentRead"] = silent_read.into();
         }
-        fs::create_dir_all(self.jat_dir()).unwrap();
-        fs::write(self.jat_dir().join("config.json"), config.to_string()).unwrap();
+        fs::create_dir_all(self.jira_dir()).unwrap();
+        fs::write(self.jira_dir().join("config.json"), config.to_string()).unwrap();
     }
 
     fn write_token(&self) {
         fs::write(
-            self.jat_dir().join("token.json"),
+            self.jira_dir().join("token.json"),
             format!("{{\"accounts\":{{\"{ACCOUNT}\":\"secret-token\"}}}}\n"),
         )
         .unwrap();
@@ -155,7 +155,7 @@ fn status_and_logout_use_the_file_store_recorded_at_login() {
     let dir = TempDir::new("file");
     dir.write_config(Some("file"), Some(true));
     dir.write_token();
-    let token_path = dir.jat_dir().join("token.json");
+    let token_path = dir.jira_dir().join("token.json");
     let status = |stored: &str| {
         format!(
             "site: acme.atlassian.net\nemail: {ACCOUNT}\napi: https://acme.atlassian.net\n\
@@ -225,15 +225,15 @@ fn a_config_without_a_store_uses_the_keychain_and_omits_silent_read() {
 }
 
 #[test]
-fn jat_config_moves_the_config_but_not_the_token_file() {
+fn jira_config_moves_the_config_but_not_the_token_file() {
     let dir = TempDir::new("jatconfig");
     dir.write_config(Some("file"), None);
     dir.write_token();
     let elsewhere = dir.0.join("elsewhere.json");
-    fs::rename(dir.jat_dir().join("config.json"), &elsewhere).unwrap();
+    fs::rename(dir.jira_dir().join("config.json"), &elsewhere).unwrap();
     let vars: HashMap<&str, String> = HashMap::from([
         ("XDG_CONFIG_HOME", dir.0.display().to_string()),
-        ("JAT_CONFIG", elsewhere.display().to_string()),
+        ("JIRA_CONFIG", elsewhere.display().to_string()),
     ]);
     let env = move |name: &str| vars.get(name).cloned();
     let mut out = Vec::new();
@@ -387,7 +387,7 @@ fn read(path: PathBuf) -> String {
 fn login_on_linux_without_secret_tool_falls_back_to_the_file_store() {
     let dir = TempDir::new("login-linux");
     let http = myself_ok();
-    let token_path = dir.jat_dir().join("token.json");
+    let token_path = dir.jira_dir().join("token.json");
     let label = format!("plaintext file {}", token_path.display());
     assert_eq!(
         linux_login(&dir, &http, &LOGIN),
@@ -415,7 +415,7 @@ fn login_on_linux_without_secret_tool_falls_back_to_the_file_store() {
         format!("{{\"accounts\":{{\"{ACCOUNT}\":\"{TOKEN}\"}}}}\n")
     );
     assert_eq!(
-        read(dir.jat_dir().join("config.json")),
+        read(dir.jira_dir().join("config.json")),
         format!(
             "{{\n  \"site\": \"acme.atlassian.net\",\n  \"email\": \"{ACCOUNT}\",\n  \
              \"apiBase\": \"https://acme.atlassian.net\",\n  \"store\": \"file\",\n  \
@@ -460,12 +460,12 @@ fn login_on_mac_stores_in_the_keychain_and_only_trusts_no_app_by_default() {
             calls[1].stdin.as_deref(),
             Some(
                 format!(
-                    "add-generic-password -s \"jat-jira-token\" -a \"{ACCOUNT}\"{trust} -w \"{TOKEN}\"\n"
+                    "add-generic-password -s \"jira-api-token\" -a \"{ACCOUNT}\"{trust} -w \"{TOKEN}\"\n"
                 )
                 .as_str()
             )
         );
-        let config = read(dir.jat_dir().join("config.json"));
+        let config = read(dir.jira_dir().join("config.json"));
         assert!(config.contains("\"store\": \"keychain\""), "{config}");
         assert!(
             config.contains(&format!("\"silentRead\": {silent_read}")),
@@ -492,7 +492,7 @@ fn login_falls_back_to_the_gateway_when_the_site_rejects_the_token() {
     assert_eq!(calls[1], (TENANT.to_string(), None));
     assert_eq!(calls[2].1, Some((ACCOUNT.to_string(), TOKEN.to_string())));
     assert!(
-        read(dir.jat_dir().join("config.json")).contains(&format!("\"apiBase\": \"{gateway}\""))
+        read(dir.jira_dir().join("config.json")).contains(&format!("\"apiBase\": \"{gateway}\""))
     );
 }
 
@@ -546,7 +546,7 @@ fn login_http_failures_exit_1_without_storing_anything() {
             outcome(1, "", &format!("{NOT_A_TERMINAL}{expected}"))
         );
         assert!(runner.calls.borrow().is_empty());
-        assert!(!dir.jat_dir().exists());
+        assert!(!dir.jira_dir().exists());
     }
 }
 
@@ -614,26 +614,26 @@ fn login_normalises_the_site_and_trims_the_email() {
     ];
     assert_eq!(linux_login(&dir, &http, &args).0, 0);
     assert_eq!(http.urls(), [DIRECT]);
-    assert!(read(dir.jat_dir().join("config.json")).contains("\"email\": \"me@example.com\""));
+    assert!(read(dir.jira_dir().join("config.json")).contains("\"email\": \"me@example.com\""));
 }
 
 #[test]
 fn login_removes_the_previous_token_when_the_account_changes() {
     let dir = TempDir::new("login-previous");
-    fs::create_dir_all(dir.jat_dir()).unwrap();
+    fs::create_dir_all(dir.jira_dir()).unwrap();
     fs::write(
-        dir.jat_dir().join("config.json"),
+        dir.jira_dir().join("config.json"),
         r#"{"site":"acme.atlassian.net","email":"old@example.com","apiBase":"https://acme.atlassian.net","store":"file"}"#,
     )
     .unwrap();
     fs::write(
-        dir.jat_dir().join("token.json"),
+        dir.jira_dir().join("token.json"),
         "{\"accounts\":{\"old@example.com\":\"old-token\"}}\n",
     )
     .unwrap();
     assert_eq!(linux_login(&dir, &myself_ok(), &LOGIN).0, 0);
     assert_eq!(
-        read(dir.jat_dir().join("token.json")),
+        read(dir.jira_dir().join("token.json")),
         format!("{{\"accounts\":{{\"{ACCOUNT}\":\"{TOKEN}\"}}}}\n")
     );
 }
@@ -644,7 +644,7 @@ fn login_ignores_a_previous_store_it_cannot_clean() {
     dir.write_config(Some("nope"), None);
     let (code, _, err) = linux_login(&dir, &myself_ok(), &LOGIN);
     assert_eq!(code, 0, "{err}");
-    assert!(read(dir.jat_dir().join("config.json")).contains("\"store\": \"file\""));
+    assert!(read(dir.jira_dir().join("config.json")).contains("\"store\": \"file\""));
 }
 
 #[test]
@@ -669,7 +669,7 @@ fn login_on_windows_accepts_allow_silent_read_and_always_warns() {
         );
         assert_eq!(code, 0, "{err}");
         assert!(err.ends_with("without asking you.\n"), "{err}");
-        assert!(read(dir.jat_dir().join("config.json")).contains("\"store\": \"dpapi\""));
+        assert!(read(dir.jira_dir().join("config.json")).contains("\"store\": \"dpapi\""));
     }
 }
 
@@ -771,7 +771,7 @@ fn the_token_never_reaches_argv_output_or_errors() {
     let dir = TempDir::new("leak-status");
     dir.write_config(Some("file"), Some(true));
     fs::write(
-        dir.jat_dir().join("token.json"),
+        dir.jira_dir().join("token.json"),
         format!("{{\"accounts\":{{\"{ACCOUNT}\":\"{SECRET}\"}}}}\n"),
     )
     .unwrap();

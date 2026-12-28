@@ -28,12 +28,12 @@ fn fixture(name: &str) -> PathBuf {
 #[test]
 fn config_dir_uses_xdg_config_home_when_set() {
     let dir = config_dir(env(&[("XDG_CONFIG_HOME", "/xdg")]), &home());
-    assert_eq!(dir, Path::new("/xdg").join("jat"));
+    assert_eq!(dir, Path::new("/xdg").join("jira"));
 }
 
 #[test]
 fn config_dir_falls_back_to_home_when_xdg_config_home_is_empty_or_unset() {
-    let expected = home().join(".config").join("jat");
+    let expected = home().join(".config").join("jira");
     assert_eq!(
         config_dir(env(&[("XDG_CONFIG_HOME", "")]), &home()),
         expected
@@ -42,26 +42,29 @@ fn config_dir_falls_back_to_home_when_xdg_config_home_is_empty_or_unset() {
 }
 
 #[test]
-fn config_path_uses_jat_config_when_set() {
+fn config_path_uses_jira_config_when_set() {
     let path = config_path(
-        env(&[("JAT_CONFIG", "/tmp/jat.json"), ("XDG_CONFIG_HOME", "/xdg")]),
+        env(&[
+            ("JIRA_CONFIG", "/tmp/jira.json"),
+            ("XDG_CONFIG_HOME", "/xdg"),
+        ]),
         &home(),
     );
-    assert_eq!(path, PathBuf::from("/tmp/jat.json"));
+    assert_eq!(path, PathBuf::from("/tmp/jira.json"));
 }
 
 #[test]
 fn config_path_defaults_to_config_json_in_the_config_dir() {
     assert_eq!(
         config_path(
-            env(&[("JAT_CONFIG", ""), ("XDG_CONFIG_HOME", "/xdg")]),
+            env(&[("JIRA_CONFIG", ""), ("XDG_CONFIG_HOME", "/xdg")]),
             &home()
         ),
-        Path::new("/xdg").join("jat").join("config.json")
+        Path::new("/xdg").join("jira").join("config.json")
     );
     assert_eq!(
         config_path(env(&[]), &home()),
-        home().join(".config").join("jat").join("config.json")
+        home().join(".config").join("jira").join("config.json")
     );
 }
 
@@ -170,10 +173,10 @@ fn save_config_leaves_out_unset_optional_keys_like_node() {
 fn save_config_makes_a_private_dir_and_a_private_new_file() {
     use std::os::unix::fs::PermissionsExt;
     let dir = temp_dir("modes");
-    let path = dir.join("jat").join("config.json");
+    let path = dir.join("jira").join("config.json");
     save_config(&path, &full_config()).unwrap();
     let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
-    assert_eq!(mode(&dir.join("jat")), 0o700);
+    assert_eq!(mode(&dir.join("jira")), 0o700);
     assert_eq!(mode(&path), 0o600);
     std::fs::remove_dir_all(dir).unwrap();
 }

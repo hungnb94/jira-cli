@@ -64,7 +64,7 @@ pub type BoxedStore<'a> = Box<dyn CredentialStore + 'a>;
 
 pub struct StoreDeps<'a> {
     pub runner: &'a dyn Runner,
-    /// Token files live in the per-user config directory, never next to `JAT_CONFIG`.
+    /// Token files live in the per-user config directory, never next to `JIRA_CONFIG`.
     pub dir: PathBuf,
     pub system_root: Option<String>,
 }

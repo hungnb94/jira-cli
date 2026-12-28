@@ -38,7 +38,7 @@ pub fn store_deps<'a>(ctx: &Ctx<'a>) -> Result<StoreDeps<'a>, String> {
 }
 
 pub fn config_path(ctx: &Ctx) -> Result<PathBuf, String> {
-    let home = home_unless_overridden(ctx, &["JAT_CONFIG", "XDG_CONFIG_HOME"])?;
+    let home = home_unless_overridden(ctx, &["JIRA_CONFIG", "XDG_CONFIG_HOME"])?;
     Ok(config::config_path(os_env(ctx), &home))
 }
 

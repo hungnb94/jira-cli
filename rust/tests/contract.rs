@@ -37,7 +37,7 @@ fn jira(args: &[&str], config_home: &Path) -> Outcome {
     let output = Command::new(env!("CARGO_BIN_EXE_jira"))
         .args(args)
         .env("XDG_CONFIG_HOME", config_home)
-        .env("JAT_CONFIG", config_home.join("jat").join("config.json"))
+        .env("JIRA_CONFIG", config_home.join("jira").join("config.json"))
         .output()
         .unwrap();
     Outcome {
@@ -59,12 +59,12 @@ fn assert_outcome(result: &Outcome, code: i32, out: &str, err: &str) {
 }
 
 fn token_file(home: &Path) -> PathBuf {
-    home.join("jat").join("token.json")
+    home.join("jira").join("token.json")
 }
 
 fn logged_in(name: &str, store: &str, token: bool) -> PathBuf {
     let home = temp_home(name);
-    let dir = home.join("jat");
+    let dir = home.join("jira");
     let _ = fs::remove_dir_all(&home);
     fs::create_dir_all(&dir).unwrap();
     let config = format!(

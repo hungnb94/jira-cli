@@ -5,8 +5,8 @@ use super::{CredentialStore, StoreError, exit_code};
 use crate::ctx::{Invocation, RunResult, Runner};
 
 const SECRET_TOOL: &str = "secret-tool";
-const SERVICE: &str = "jat-jira-token";
-const LABEL: &str = "jat Jira API token";
+const SERVICE: &str = "jira-api-token";
+const LABEL: &str = "Jira API token";
 const UNLOCK_PROMPT_TIMEOUT_MS: u64 = 120_000;
 
 /// `NO_KEYRING` in `src/credential-store/secret-service.ts`, matched case-insensitively.

@@ -10,7 +10,7 @@ use jira::credential_store::keychain::KeychainStore;
 use jira::ctx::ProcessRunner;
 
 const SECURITY: &str = "/usr/bin/security";
-const SERVICE: &str = "jat-jira-token";
+const SERVICE: &str = "jira-api-token";
 
 /// Deletes the test item even when an assertion fails.
 struct SmokeAccount(String);

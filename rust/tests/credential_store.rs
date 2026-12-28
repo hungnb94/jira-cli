@@ -141,7 +141,7 @@ fn array_and_string_accounts_use_index_keys_like_node_object_entries() {
 fn stores_the_token_in_a_0600_file_inside_a_0700_directory() {
     use std::os::unix::fs::PermissionsExt;
     let root = TempDir::new("modes");
-    let dir = root.0.join("jat");
+    let dir = root.0.join("jira");
     FileStore::new(&dir)
         .store(ACCOUNT, "secret-token", true)
         .unwrap();
@@ -259,13 +259,13 @@ fn unsafe_values_are_rejected_before_touching_the_file() {
 
 #[test]
 fn the_file_store_is_labelled_and_always_silent() {
-    let store = FileStore::new(Path::new("/cfg/jat"));
+    let store = FileStore::new(Path::new("/cfg/jira"));
     assert_eq!(store.id(), "file");
     assert_eq!(
         store.label(),
         format!(
             "plaintext file {}",
-            Path::new("/cfg/jat").join("token.json").display()
+            Path::new("/cfg/jira").join("token.json").display()
         )
     );
     assert!(store.silent_read(true));
@@ -330,7 +330,7 @@ fn find(extra: &[&str], timeout_ms: Option<u64>) -> Invocation {
     let mut args = vec![
         "find-generic-password",
         "-s",
-        "jat-jira-token",
+        "jira-api-token",
         "-a",
         ACCOUNT,
     ];
@@ -344,7 +344,7 @@ fn keychain_delete() -> Invocation {
         &[
             "delete-generic-password",
             "-s",
-            "jat-jira-token",
+            "jira-api-token",
             "-a",
             ACCOUNT,
         ],
@@ -408,7 +408,7 @@ fn keychain_stores_through_security_stdin_and_trusts_no_app_by_default() {
     let runner = FakeRunner::new(vec![code(44), ok(""), ok("")]);
     let store = KeychainStore::new(&runner);
     assert_eq!(store.store(ACCOUNT, "secret-token", true), Ok(()));
-    let script = "add-generic-password -s \"jat-jira-token\" -a \"me@example.com\" -T \"\" -w \"secret-token\"\n";
+    let script = "add-generic-password -s \"jira-api-token\" -a \"me@example.com\" -T \"\" -w \"secret-token\"\n";
     assert_eq!(
         runner.calls(),
         vec![
@@ -427,7 +427,7 @@ fn keychain_allow_silent_read_drops_the_empty_trust_list() {
     assert_eq!(
         runner.calls()[1].stdin.as_deref(),
         Some(
-            "add-generic-password -s \"jat-jira-token\" -a \"me@example.com\" -w \"secret-token\"\n"
+            "add-generic-password -s \"jira-api-token\" -a \"me@example.com\" -w \"secret-token\"\n"
         )
     );
     assert!(store.silent_read(false));
@@ -581,7 +581,7 @@ fn unavailable(message: &str) -> StoreError {
 fn lookup() -> Invocation {
     call(
         "secret-tool",
-        &["lookup", "service", "jat-jira-token", "account", ACCOUNT],
+        &["lookup", "service", "jira-api-token", "account", ACCOUNT],
         None,
         Some(120_000),
     )
@@ -599,9 +599,9 @@ fn secret_service_stores_the_token_on_stdin_and_checks_it_back() {
                 "secret-tool",
                 &[
                     "store",
-                    "--label=jat Jira API token",
+                    "--label=Jira API token",
                     "service",
-                    "jat-jira-token",
+                    "jira-api-token",
                     "account",
                     ACCOUNT
                 ],
@@ -643,7 +643,7 @@ fn secret_service_reads_has_and_clears_like_node() {
     );
     let clear = call(
         "secret-tool",
-        &["clear", "service", "jat-jira-token", "account", ACCOUNT],
+        &["clear", "service", "jira-api-token", "account", ACCOUNT],
         None,
         None,
     );
@@ -733,7 +733,7 @@ impl CredentialStore for FakeStore {
 fn deps(runner: &dyn Runner) -> StoreDeps<'_> {
     StoreDeps {
         runner,
-        dir: PathBuf::from("/tmp/jat"),
+        dir: PathBuf::from("/tmp/jira"),
         system_root: None,
     }
 }
@@ -767,7 +767,7 @@ fn by_id_knows_every_store_and_rejects_others() {
         by_id("file", &deps).unwrap().label(),
         format!(
             "plaintext file {}",
-            Path::new("/tmp/jat").join("token.json").display()
+            Path::new("/tmp/jira").join("token.json").display()
         )
     );
 }
