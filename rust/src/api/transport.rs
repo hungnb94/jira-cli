@@ -42,6 +42,22 @@ pub(crate) fn read_with_retry(
     }
 }
 
+/// Reads the body as part of the try, so that a connection lost midway counts as a network error.
+pub(crate) fn read_within_attempt(
+    method: &str,
+    url: &str,
+    mut response: RawResponse,
+) -> Result<RawResponse, SendError> {
+    if is_ok(response.status) {
+        let mut bytes = Vec::new();
+        response.body.read_to_end(&mut bytes).map_err(|error| {
+            SendError::from(format!("{method} {} failed: {error}", without_query(url)))
+        })?;
+        response.body = Box::new(Cursor::new(bytes));
+    }
+    Ok(response)
+}
+
 /// Redirects are errors here: Authorization must not leave the API origin.
 fn checked(method: &str, url: &str, response: RawResponse) -> Result<RawResponse, RequestError> {
     let status = response.status;
@@ -164,7 +180,8 @@ impl<'a> Transport<'a> {
         };
         match request.access {
             Access::Read => {
-                let response = read_with_retry(self.sleep, || self.http.send(build()))
+                let attempt = || read_within_attempt(method, url, self.http.send(build())?);
+                let response = read_with_retry(self.sleep, attempt)
                     .map_err(|error| RequestError::Other(error.message))?;
                 let response = checked(method, url, response)?;
                 read_body(method, url, response).map_err(RequestError::Other)

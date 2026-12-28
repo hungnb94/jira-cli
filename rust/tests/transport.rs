@@ -1,4 +1,4 @@
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::fs;
 use std::io::{self, Read};
@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use jira::api::attachments::AttachmentClient;
 use jira::api::request::{ApiRequest, Method};
+use jira::api::site::cloud_id;
 use jira::api::transport::Transport;
 use jira::ctx::{Http, RawResponse, Request, SendError, SendErrorKind};
 use jira::upload::UploadFile;
@@ -249,4 +250,75 @@ fn a_jira_error_names_the_request_without_its_query() {
             "GET {API}/rest/api/3/issue/PROJ-1 -> HTTP 400: bad field"
         ))
     );
+}
+
+struct Reset;
+
+impl Read for Reset {
+    fn read(&mut self, _buffer: &mut [u8]) -> io::Result<usize> {
+        Err(io::ErrorKind::ConnectionReset.into())
+    }
+}
+
+/// Answers 200 and loses the connection in the middle of the first body.
+struct LostBody {
+    sent: Cell<usize>,
+    body: &'static str,
+}
+
+impl LostBody {
+    fn new(body: &'static str) -> Self {
+        Self {
+            sent: Cell::new(0),
+            body,
+        }
+    }
+}
+
+impl Http for LostBody {
+    fn send(&self, _request: Request) -> Result<RawResponse, SendError> {
+        self.sent.set(self.sent.get() + 1);
+        let body: Box<dyn Read> = if self.sent.get() == 1 {
+            Box::new(Reset)
+        } else {
+            Box::new(self.body.as_bytes())
+        };
+        Ok(RawResponse {
+            status: 200,
+            headers: Vec::new(),
+            body,
+        })
+    }
+}
+
+#[test]
+fn a_read_that_loses_its_body_is_sent_again() {
+    let http = LostBody::new(r#"{"a":1}"#);
+    let answer = Transport::new(&http, API, "me@x.io", "SECRET")
+        .unwrap()
+        .send(&ApiRequest::get("/rest/api/3/myself"))
+        .map_err(|error| error.to_string());
+    assert_eq!(answer, Ok(json!({"a": 1})));
+    assert_eq!(http.sent.get(), 2);
+}
+
+#[test]
+fn the_cloud_id_is_asked_again_when_its_body_is_lost() {
+    let http = LostBody::new(r#"{"cloudId":"c-1"}"#);
+    let id = cloud_id(&http, "acme.atlassian.net", &|_| {});
+    assert_eq!(id, Ok("c-1".to_string()));
+    assert_eq!(http.sent.get(), 2);
+}
+
+#[test]
+fn a_write_that_loses_its_body_is_not_sent_again() {
+    let http = LostBody::new("{}");
+    let request = ApiRequest::write(Method::Put, "/rest/api/3/issue/PROJ-1", json!({}));
+    let error = Transport::new(&http, API, "me@x.io", "SECRET")
+        .unwrap()
+        .send(&request)
+        .unwrap_err()
+        .to_string();
+    assert!(error.ends_with(MAY_HAVE_APPLIED), "{error}");
+    assert_eq!(http.sent.get(), 1);
 }

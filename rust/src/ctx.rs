@@ -75,7 +75,7 @@ impl RawResponse {
 }
 
 /// Same cap as ureq's `read_to_string`, which `get` used before `send` existed.
-const MAX_GET_BODY: u64 = 10 * 1024 * 1024;
+pub(crate) const MAX_GET_BODY: u64 = 10 * 1024 * 1024;
 
 /// How far a failed request got, which decides whether it is safe to send again.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
