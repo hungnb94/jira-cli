@@ -1,3 +1,4 @@
+use std::fmt;
 use std::io::{self, BufRead, Read, Write};
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
@@ -76,11 +77,45 @@ impl RawResponse {
 /// Same cap as ureq's `read_to_string`, which `get` used before `send` existed.
 const MAX_GET_BODY: u64 = 10 * 1024 * 1024;
 
+/// How far a failed request got, which decides whether it is safe to send again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SendErrorKind {
+    /// Rejected before any connection: the URL or the request itself is not acceptable.
+    Refused,
+    NotSent,
+    Interrupted,
+    TimedOut,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SendError {
+    pub kind: SendErrorKind,
+    pub message: String,
+}
+
+impl fmt::Display for SendError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+/// An error of unknown progress counts as interrupted: the request may have arrived.
+impl From<String> for SendError {
+    fn from(message: String) -> Self {
+        Self {
+            kind: SendErrorKind::Interrupted,
+            message,
+        }
+    }
+}
+
 pub trait Http {
-    fn send(&self, request: Request) -> Result<RawResponse, String>;
+    fn send(&self, request: Request) -> Result<RawResponse, SendError>;
 
     fn get(&self, url: &str, basic: Option<(&str, &str)>) -> Result<HttpResponse, String> {
-        let response = self.send(Request::get(url, basic, "application/json"))?;
+        let response = self
+            .send(Request::get(url, basic, "application/json"))
+            .map_err(|error| error.message)?;
         let status = response.status;
         if (300..400).contains(&status) {
             return Err(format!(
@@ -212,7 +247,7 @@ mod http_tests {
     }
 
     impl Http for OneResponse {
-        fn send(&self, request: Request) -> Result<RawResponse, String> {
+        fn send(&self, request: Request) -> Result<RawResponse, SendError> {
             self.seen.borrow_mut().push((
                 request.method.to_string(),
                 request.url.to_string(),

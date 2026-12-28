@@ -2,7 +2,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::io::{Cursor, Write};
 
-use jira::ctx::{Http, RawResponse, Request};
+use jira::ctx::{Http, RawResponse, Request, SendError};
 use jira::update::archive::{extract_single, verify_sha256};
 use jira::update::release::{asset_url, check_github_url, download, download_sums, latest_version};
 use jira::update::target::{TARGETS, asset_name, binary_name};
@@ -28,7 +28,7 @@ impl FakeHttp {
 }
 
 impl Http for FakeHttp {
-    fn send(&self, request: Request) -> Result<RawResponse, String> {
+    fn send(&self, request: Request) -> Result<RawResponse, SendError> {
         self.sent
             .borrow_mut()
             .push((request.url.to_string(), request.basic.is_some()));

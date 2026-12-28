@@ -1,4 +1,4 @@
-use crate::ctx::{Http, RawResponse, Request};
+use crate::ctx::{Http, RawResponse, Request, SendError};
 use crate::http::without_query;
 
 pub const REDIRECT_STATUSES: [u16; 5] = [301, 302, 303, 307, 308];
@@ -8,7 +8,14 @@ pub const MAX_REDIRECTS: usize = 5;
 pub enum RedirectError {
     MissingLocation,
     TooMany,
+    Send(SendError),
     Other(String),
+}
+
+impl From<SendError> for RedirectError {
+    fn from(error: SendError) -> Self {
+        Self::Send(error)
+    }
 }
 
 impl From<String> for RedirectError {

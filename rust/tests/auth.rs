@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use jira::ctx::{
     Ctx, Http, HttpResponse, Invocation, Platform, RawResponse, Request, RunResult, Runner,
+    SendError,
 };
 
 const ACCOUNT: &str = "me@example.com";
@@ -75,7 +76,7 @@ impl Runner for FakeRunner {
 struct NoHttp;
 
 impl Http for NoHttp {
-    fn send(&self, _request: Request) -> Result<RawResponse, String> {
+    fn send(&self, _request: Request) -> Result<RawResponse, SendError> {
         unreachable!("status and logout must not call HTTP")
     }
 }
@@ -305,7 +306,7 @@ impl FakeHttp {
 }
 
 impl Http for FakeHttp {
-    fn send(&self, request: Request) -> Result<RawResponse, String> {
+    fn send(&self, request: Request) -> Result<RawResponse, SendError> {
         let url = request.url;
         assert_eq!(request.accept, "application/json");
         self.calls.borrow_mut().push((

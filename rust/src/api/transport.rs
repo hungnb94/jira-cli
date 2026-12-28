@@ -51,7 +51,10 @@ impl<'a> Transport<'a> {
     pub(crate) fn send_checked(&self, request: Request) -> Result<RawResponse, RequestError> {
         let method = request.method.to_string();
         let url = request.url.to_string();
-        let response = self.http.send(request).map_err(RequestError::Other)?;
+        let response = self
+            .http
+            .send(request)
+            .map_err(|error| RequestError::Other(error.message))?;
         let status = response.status;
         if REDIRECT_STATUSES.contains(&status) {
             return Err(RequestError::Other(format!(

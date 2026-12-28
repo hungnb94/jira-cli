@@ -7,7 +7,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use jira::args;
 use jira::commands::update::{OPTIONS, UpdateEnv, run};
-use jira::ctx::{Ctx, Http, Invocation, Platform, RawResponse, Request, RunResult, Runner};
+use jira::ctx::{
+    Ctx, Http, Invocation, Platform, RawResponse, Request, RunResult, Runner, SendError,
+};
 use jira::update::install::Replace;
 use jira::update::release::{REPO, asset_url};
 use sha2::{Digest, Sha256};
@@ -62,7 +64,7 @@ impl FakeHttp {
 }
 
 impl Http for FakeHttp {
-    fn send(&self, request: Request) -> Result<RawResponse, String> {
+    fn send(&self, request: Request) -> Result<RawResponse, SendError> {
         let headers = request
             .headers
             .iter()
@@ -77,7 +79,7 @@ impl Http for FakeHttp {
                 headers: Vec::new(),
                 body: Box::new(io::empty()),
             }),
-            Some(Err(message)) => Err(message.clone()),
+            Some(Err(message)) => Err(message.clone().into()),
             Some(Ok((status, headers, body))) => Ok(RawResponse {
                 status: *status,
                 headers: headers.clone(),

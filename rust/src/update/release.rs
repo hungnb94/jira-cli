@@ -35,6 +35,7 @@ fn describe(url: &str, error: RedirectError) -> String {
     match error {
         RedirectError::MissingLocation => format!("Redirect without Location for {url}"),
         RedirectError::TooMany => format!("Too many redirects for {url}"),
+        RedirectError::Send(error) => error.message,
         RedirectError::Other(message) => message,
     }
 }

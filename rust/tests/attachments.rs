@@ -5,7 +5,9 @@ use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use jira::ctx::{Ctx, Http, Invocation, Platform, RawResponse, Request, RunResult, Runner};
+use jira::ctx::{
+    Ctx, Http, Invocation, Platform, RawResponse, Request, RunResult, Runner, SendError,
+};
 use serde_json::{Value, json};
 
 const ACCOUNT: &str = "me@example.com";
@@ -92,7 +94,7 @@ fn reply(status: u16, headers: &[(&str, &str)], body: String) -> RawResponse {
 }
 
 impl Http for FakeJira {
-    fn send(&self, request: Request) -> Result<RawResponse, String> {
+    fn send(&self, request: Request) -> Result<RawResponse, SendError> {
         let url = request.url;
         self.urls.borrow_mut().push(url.to_string());
         if url == format!("{API}/rest/api/3/issue/PROJ-1?fields=attachment") {
@@ -434,7 +436,7 @@ fn upload_replying(status: u16, error_body: Option<&'static str>) -> FakeUpload 
 }
 
 impl Http for FakeUpload {
-    fn send(&self, request: Request) -> Result<RawResponse, String> {
+    fn send(&self, request: Request) -> Result<RawResponse, SendError> {
         let mut body = String::new();
         if let Some(mut sent) = request.body {
             sent.reader.read_to_string(&mut body).unwrap();

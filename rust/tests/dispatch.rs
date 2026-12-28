@@ -2,7 +2,9 @@ use std::io;
 
 use jira::args::{OptionSpec, ParsedArgs, ROOT, flag};
 use jira::commands::{self, Command};
-use jira::ctx::{Ctx, Http, Invocation, Platform, RawResponse, Request, RunResult, Runner};
+use jira::ctx::{
+    Ctx, Http, Invocation, Platform, RawResponse, Request, RunResult, Runner, SendError,
+};
 
 struct NoRunner;
 
@@ -15,7 +17,7 @@ impl Runner for NoRunner {
 struct NoHttp;
 
 impl Http for NoHttp {
-    fn send(&self, _request: Request) -> Result<RawResponse, String> {
+    fn send(&self, _request: Request) -> Result<RawResponse, SendError> {
         unreachable!("dispatch must not call HTTP")
     }
 }

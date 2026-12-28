@@ -164,6 +164,7 @@ impl<'a> AttachmentClient<'a> {
                 format!("Redirect without Location for attachment {id}")
             }
             RedirectError::TooMany => format!("Too many redirects for attachment {id}"),
+            RedirectError::Send(error) => error.message,
             RedirectError::Other(message) => message,
         })?;
         if !is_ok(followed.response.status) {

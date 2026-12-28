@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use jira::api::attachments::{Attachment, AttachmentClient};
 use jira::api::error::{RequestError, read_error_detail};
 use jira::api::keys::{check_attachment_id, check_issue_key};
-use jira::ctx::{Http, RawResponse, Request};
+use jira::ctx::{Http, RawResponse, Request, SendError};
 use jira::upload::UploadFile;
 
 const API: &str = "https://acme.atlassian.net";
@@ -80,7 +80,7 @@ impl FakeHttp {
 }
 
 impl Http for FakeHttp {
-    fn send(&self, request: Request) -> Result<RawResponse, String> {
+    fn send(&self, request: Request) -> Result<RawResponse, SendError> {
         self.sent.borrow_mut().push(Sent {
             method: request.method.to_string(),
             url: request.url.to_string(),

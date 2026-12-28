@@ -1,6 +1,8 @@
+use std::io;
+
 use ureq::{Agent, SendBody};
 
-use crate::ctx::{Http, RawResponse, Request};
+use crate::ctx::{Http, RawResponse, Request, SendError, SendErrorKind};
 use crate::update::release::check_github_url;
 
 const ALLOWED_DOMAINS: [&str; 2] = ["atlassian.net", "atlassian.com"];
@@ -92,15 +94,35 @@ pub fn without_query(url: &str) -> &str {
     url.split(['?', '#']).next().unwrap_or_default()
 }
 
+fn kind_of(error: &ureq::Error) -> SendErrorKind {
+    match error {
+        ureq::Error::BadUri(_) | ureq::Error::Http(_) | ureq::Error::RequireHttpsOnly(_) => {
+            SendErrorKind::Refused
+        }
+        ureq::Error::HostNotFound | ureq::Error::ConnectionFailed => SendErrorKind::NotSent,
+        ureq::Error::Io(source) if source.kind() == io::ErrorKind::ConnectionRefused => {
+            SendErrorKind::NotSent
+        }
+        ureq::Error::Timeout(_) => SendErrorKind::TimedOut,
+        _ => SendErrorKind::Interrupted,
+    }
+}
+
 impl Http for UreqHttp {
-    fn send(&self, request: Request) -> Result<RawResponse, String> {
-        check_url(request.url).or_else(|_| check_github_url(request.url))?;
-        let failed = |error: ureq::Error| {
-            format!(
+    fn send(&self, request: Request) -> Result<RawResponse, SendError> {
+        check_url(request.url)
+            .or_else(|_| check_github_url(request.url))
+            .map_err(|message| SendError {
+                kind: SendErrorKind::Refused,
+                message,
+            })?;
+        let failed = |error: ureq::Error| SendError {
+            kind: kind_of(&error),
+            message: format!(
                 "{} {} failed: {error}",
                 request.method,
                 without_query(request.url)
-            )
+            ),
         };
         let mut builder = ureq::http::Request::builder()
             .method(request.method)
@@ -178,6 +200,30 @@ mod tests {
                 Err(format!("Refusing host outside allowlist: {host}")),
                 "{url}"
             );
+        }
+    }
+
+    #[test]
+    fn errors_are_classified_by_how_far_the_request_got() {
+        let io_error = |kind| ureq::Error::Io(io::Error::from(kind));
+        for (error, kind) in [
+            (ureq::Error::BadUri("x".to_string()), SendErrorKind::Refused),
+            (ureq::Error::HostNotFound, SendErrorKind::NotSent),
+            (ureq::Error::ConnectionFailed, SendErrorKind::NotSent),
+            (
+                io_error(io::ErrorKind::ConnectionRefused),
+                SendErrorKind::NotSent,
+            ),
+            (
+                ureq::Error::Timeout(ureq::Timeout::RecvResponse),
+                SendErrorKind::TimedOut,
+            ),
+            (
+                io_error(io::ErrorKind::ConnectionReset),
+                SendErrorKind::Interrupted,
+            ),
+        ] {
+            assert_eq!(kind_of(&error), kind, "{error}");
         }
     }
 
