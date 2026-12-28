@@ -22,7 +22,7 @@ The API token is read from a hidden prompt (or the first line of stdin) and stor
 store: macOS Keychain, a DPAPI-encrypted file on Windows, or the Secret Service keyring on Linux (with a 0600
 file as the fallback when no keyring is running).
 
-Add the agent skill (Claude Code, Cursor, Codex …): npx skills add hungnb94/jira-cli --skill jira-attachments
+Add the agent skill (Claude Code, Cursor, Codex …): npx skills add hungnb94/jira-cli --skill jira
 ";
 
 const NOT_LOGGED_IN: &str =

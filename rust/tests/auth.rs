@@ -265,8 +265,7 @@ const DIRECT: &str = "https://acme.atlassian.net/rest/api/3/myself";
 const TENANT: &str = "https://acme.atlassian.net/_edge/tenant_info";
 const NOT_A_TERMINAL: &str =
     "stdin is not a terminal; reading the token from the first line of stdin\n";
-const TIP: &str =
-    "Tip: add the agent skill with: npx skills add hungnb94/jira-cli --skill jira-attachments\n";
+const TIP: &str = "Tip: add the agent skill with: npx skills add hungnb94/jira-cli --skill jira\n";
 const LOGIN: [&str; 6] = [
     "auth",
     "login",

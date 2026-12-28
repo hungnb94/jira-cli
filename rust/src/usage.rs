@@ -1,7 +1,7 @@
 use crate::commands::Command;
 
 /// How to add the agent skill, as the help and the login tip both say it.
-pub const SKILL_COMMAND: &str = "npx skills add hungnb94/jira-cli --skill jira-attachments";
+pub const SKILL_COMMAND: &str = "npx skills add hungnb94/jira-cli --skill jira";
 
 const NOTES: &str = r"The API token is read from a hidden prompt (or the first line of stdin) and stored only in the OS credential
 store: macOS Keychain, a DPAPI-encrypted file on Windows, or the Secret Service keyring on Linux (with a 0600
