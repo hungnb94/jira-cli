@@ -6,12 +6,12 @@ use crate::api::request::ApiRequest;
 use crate::args::ParsedArgs;
 use crate::cli_error::CliError;
 use crate::ctx::Ctx;
-use crate::render;
+use crate::render::{self, array_of, string_of};
 
 fn user_cells(user: &Value) -> Vec<String> {
     let mut cells: Vec<String> = ["accountId", "displayName", "emailAddress"]
         .iter()
-        .map(|name| user[*name].as_str().unwrap_or_default().to_string())
+        .map(|name| string_of(&user[*name]))
         .collect();
     if user["active"] == false {
         cells.push("inactive".to_string());
@@ -43,7 +43,7 @@ pub fn search(args: &ParsedArgs, ctx: &mut Ctx) -> Result<i32, CliError> {
         render::json(ctx, &found, false);
         return Ok(0);
     }
-    let users = found.as_array().map(Vec::as_slice).unwrap_or_default();
+    let users = array_of(&found);
     if users.is_empty() {
         render::line(ctx, "No users match.");
     }

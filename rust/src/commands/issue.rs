@@ -16,7 +16,7 @@ use crate::cli_error::CliError;
 use crate::config::Config;
 use crate::ctx::Ctx;
 use crate::render::fields::{compact_json, shown_text};
-use crate::render::{self, cell};
+use crate::render::{self, array_of, cell, string_of};
 
 /// What `issue get` asks for without `--fields`.
 const GET_FIELDS: &str = "summary,description,status,issuetype,priority,labels,components,assignee,reporter,created,updated,resolution,project";
@@ -138,22 +138,18 @@ fn print_issue(args: &ParsedArgs, ctx: &mut Ctx, found: &Value, issue: &str, sit
 }
 
 fn print_comments(ctx: &mut Ctx, page: &Value, adf: bool, notes: &mut BTreeSet<String>) {
-    let comments = page["comments"]
-        .as_array()
-        .map(Vec::as_slice)
-        .unwrap_or_default();
+    let comments = array_of(&page["comments"]);
     let total = page["total"].as_u64().unwrap_or(comments.len() as u64);
     render::line(ctx, "");
     render::line(ctx, &format!("comments ({}/{total}):", comments.len()));
     for comment in comments {
-        let text = |value: &Value| value.as_str().unwrap_or_default().to_string();
         render::line(
             ctx,
             &format!(
                 "{} {} {}",
-                text(&comment["id"]),
-                text(&comment["author"]["displayName"]),
-                text(&comment["created"])
+                string_of(&comment["id"]),
+                string_of(&comment["author"]["displayName"]),
+                string_of(&comment["created"])
             ),
         );
         let body = shown_text(&comment["body"], adf, notes);
@@ -174,7 +170,7 @@ fn search_body(args: &ParsedArgs, jql: &str) -> Result<Value, CliError> {
 fn search_cells(args: &ParsedArgs, issue: &Value, notes: &mut BTreeSet<String>) -> Vec<String> {
     let adf = args.has("adf");
     let fields = &issue["fields"];
-    let mut cells = vec![issue["key"].as_str().unwrap_or_default().to_string()];
+    let mut cells = vec![string_of(&issue["key"])];
     for name in SEARCH_COLUMNS {
         let value = fields.get(name);
         cells.push(value.map_or_else(String::new, |value| shown_text(value, adf, notes)));
@@ -192,10 +188,7 @@ fn search_cells(args: &ParsedArgs, issue: &Value, notes: &mut BTreeSet<String>) 
 }
 
 fn print_page(args: &ParsedArgs, ctx: &mut Ctx, page: &Value) {
-    let issues = page["issues"]
-        .as_array()
-        .map(Vec::as_slice)
-        .unwrap_or_default();
+    let issues = array_of(&page["issues"]);
     if issues.is_empty() {
         render::line(ctx, "No issues match.");
     }
