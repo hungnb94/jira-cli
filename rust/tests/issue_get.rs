@@ -183,3 +183,25 @@ fn other_aris_are_not_supported() {
         );
     }
 }
+
+#[test]
+fn documents_inside_a_field_object_print_as_markdown_unless_adf_is_asked_for() {
+    let comment = doc(json!([{"type": "mention", "attrs": {"text": "@An"}}]));
+    let found =
+        json!({"key": "PROJ-1", "fields": {"worklog": {"worklogs": [{"comment": comment}]}}})
+            .to_string();
+    let argv = ["issue", "get", "PROJ-1", "--fields", "worklog"];
+    let result = run(&argv, &[(200, &found)]);
+    assert!(
+        result
+            .out
+            .ends_with("worklog: {\"worklogs\":[{\"comment\":\"@An\"}]}\n"),
+        "{}",
+        result.out
+    );
+    assert!(result.err.contains("(mention)"), "{}", result.err);
+    let argv = ["issue", "get", "PROJ-1", "--fields", "worklog", "--adf"];
+    let result = run(&argv, &[(200, &found)]);
+    assert!(result.out.contains(&comment.to_string()), "{}", result.out);
+    assert_eq!(result.err, "");
+}
