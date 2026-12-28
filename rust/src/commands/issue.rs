@@ -1,10 +1,10 @@
 use std::collections::BTreeSet;
 use std::thread;
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
-use super::input::operand;
-use super::shared::{Connection, connect_session, not_logged_in, session};
+use super::input::{limit, operand};
+use super::shared::{Connection, connect, connect_session, not_logged_in, session};
 use crate::api::keys::IssueRef;
 use crate::api::request::{ApiRequest, encode_uri_component};
 use crate::api::site::cloud_id;
@@ -19,6 +19,10 @@ use crate::render::{self, cell};
 const GET_FIELDS: &str = "summary,description,status,issuetype,priority,labels,components,assignee,reporter,created,updated,resolution,project";
 /// Where scoped tokens go; the cloud id follows.
 const GATEWAY: &str = "https://api.atlassian.com/ex/jira/";
+/// What `issue search` asks for without `--fields`.
+const SEARCH_FIELDS: &str = "summary,status,issuetype,priority,assignee,created";
+/// The columns of a search result, after the key.
+const SEARCH_COLUMNS: [&str; 4] = ["issuetype", "status", "assignee", "summary"];
 /// Fields that do not print as a `name: value` line.
 const OWN_SECTION: [&str; 3] = ["summary", "description", "comment"];
 /// Parts of an issue that the text output shows in its own way or has no use for.
@@ -148,4 +152,71 @@ fn print_comments(ctx: &mut Ctx, page: &Value, adf: bool, notes: &mut BTreeSet<S
         let body = shown_text(&comment["body"], adf, notes);
         render::text(ctx, &body);
     }
+}
+
+fn search_body(args: &ParsedArgs, jql: &str) -> Result<Value, CliError> {
+    let fields: Vec<&str> = args
+        .value("fields")
+        .unwrap_or(SEARCH_FIELDS)
+        .split(',')
+        .collect();
+    let mut body = json!({"jql": jql, "fields": fields, "maxResults": limit(args)?});
+    if let Some(token) = args.value("page-token") {
+        body["nextPageToken"] = token.into();
+    }
+    Ok(body)
+}
+
+/// The columns, then every other field that was asked for as `name=value`.
+fn search_cells(args: &ParsedArgs, issue: &Value, notes: &mut BTreeSet<String>) -> Vec<String> {
+    let adf = args.has("adf");
+    let fields = &issue["fields"];
+    let mut cells = vec![issue["key"].as_str().unwrap_or_default().to_string()];
+    for name in SEARCH_COLUMNS {
+        let value = fields.get(name);
+        cells.push(value.map_or_else(String::new, |value| shown_text(value, adf, notes)));
+    }
+    let Some(asked) = args.value("fields") else {
+        return cells;
+    };
+    for name in field_order(asked, fields) {
+        if !SEARCH_COLUMNS.contains(&name) {
+            let value = shown_text(&fields[name], adf, notes);
+            cells.push(format!("{name}={value}"));
+        }
+    }
+    cells
+}
+
+fn print_page(args: &ParsedArgs, ctx: &mut Ctx, page: &Value) {
+    let issues = page["issues"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    if issues.is_empty() {
+        render::line(ctx, "No issues match.");
+    }
+    let mut notes = BTreeSet::new();
+    for issue in issues {
+        let cells = search_cells(args, issue, &mut notes);
+        render::row(ctx, &cells);
+    }
+    if let Some(token) = page["nextPageToken"].as_str()
+        && page["isLast"] != true
+    {
+        render::line(ctx, &format!("more: --page-token {token}"));
+    }
+    render::warn_notes(ctx, &notes);
+}
+
+pub fn search(args: &ParsedArgs, ctx: &mut Ctx) -> Result<i32, CliError> {
+    let jql = operand(args, 0, "<JQL>")?;
+    let request = ApiRequest::read_post("/rest/api/3/search/jql", search_body(args, jql)?);
+    let page = connect(ctx)?.transport.get_json(&request)?;
+    if args.has("json") {
+        render::json(ctx, &page, args.has("adf"));
+    } else {
+        print_page(args, ctx, &page);
+    }
+    Ok(0)
 }

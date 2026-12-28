@@ -101,6 +101,20 @@ pub const COMMANDS: &[Command] = &[
         run: issue::get,
     },
     Command {
+        path: &["issue", "search"],
+        options: &[
+            value("fields"),
+            value("limit"),
+            value("page-token"),
+            flag("adf"),
+            flag("json"),
+        ],
+        usage: "jira issue search <JQL> [--fields <a,b>] [--limit <n>] [--page-token <token>] [--adf] [--json]",
+        max_operands: 1,
+        syntax_exit: SYNTAX_EXIT,
+        run: issue::search,
+    },
+    Command {
         path: &["project", "list"],
         options: &[
             value("search"),

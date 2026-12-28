@@ -5,7 +5,7 @@ use std::process::Command;
 const USAGE: &str = "Usage: jira <group> <command> [options]
   auth  login, status, logout
   attachment  list, get, upload
-  issue  get
+  issue  get, search
   project  list, types, fields
   user  search, me
   site  list
