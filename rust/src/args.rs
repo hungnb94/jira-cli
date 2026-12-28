@@ -1,7 +1,7 @@
 use std::collections::VecDeque;
 use std::fmt;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     String,
     Boolean,
@@ -11,97 +11,65 @@ pub struct OptionSpec {
     pub name: &'static str,
     pub short: Option<char>,
     pub kind: Kind,
-    apply: fn(&mut Values, Option<String>),
 }
 
-pub const OPTIONS: &[OptionSpec] = &[
+/// An option that takes a value.
+pub const fn value(name: &'static str) -> OptionSpec {
     OptionSpec {
-        name: "site",
+        name,
         short: None,
         kind: Kind::String,
-        apply: |values, value| values.site = value,
-    },
+    }
+}
+
+pub const fn flag(name: &'static str) -> OptionSpec {
     OptionSpec {
-        name: "email",
-        short: None,
-        kind: Kind::String,
-        apply: |values, value| values.email = value,
-    },
-    OptionSpec {
-        name: "allow-silent-read",
+        name,
         short: None,
         kind: Kind::Boolean,
-        apply: |values, _| values.allow_silent_read = true,
-    },
-    OptionSpec {
-        name: "out",
-        short: None,
-        kind: Kind::String,
-        apply: |values, value| values.out = value,
-    },
-    OptionSpec {
-        name: "filter",
-        short: None,
-        kind: Kind::String,
-        apply: |values, value| values.filter = value,
-    },
-    OptionSpec {
-        name: "max-size",
-        short: None,
-        kind: Kind::String,
-        apply: |values, value| values.max_size = value,
-    },
-    OptionSpec {
-        name: "json",
-        short: None,
-        kind: Kind::Boolean,
-        apply: |values, _| values.json = true,
-    },
-    OptionSpec {
-        name: "check",
-        short: None,
-        kind: Kind::Boolean,
-        apply: |values, _| values.check = true,
-    },
-    OptionSpec {
-        name: "force",
-        short: None,
-        kind: Kind::Boolean,
-        apply: |values, _| values.force = true,
-    },
+    }
+}
+
+/// Accepted by every command and by a line with no command.
+pub const ROOT: &[OptionSpec] = &[
     OptionSpec {
         name: "help",
         short: Some('h'),
         kind: Kind::Boolean,
-        apply: |values, _| values.help = true,
     },
     OptionSpec {
         name: "version",
         short: Some('V'),
         kind: Kind::Boolean,
-        apply: |values, _| values.version = true,
     },
 ];
 
 #[derive(Debug, Default, PartialEq, Eq)]
-pub struct Values {
-    pub site: Option<String>,
-    pub email: Option<String>,
-    pub allow_silent_read: bool,
-    pub out: Option<String>,
-    pub filter: Option<String>,
-    pub max_size: Option<String>,
-    pub json: bool,
-    pub check: bool,
-    pub force: bool,
-    pub help: bool,
-    pub version: bool,
+pub struct ParsedArgs {
+    /// Includes the words of the command itself.
+    pub positionals: Vec<String>,
+    /// How many of `positionals` name the command; dispatch sets it.
+    pub command_len: usize,
+    values: Vec<(&'static str, Option<String>)>,
 }
 
-#[derive(Debug, Default, PartialEq, Eq)]
-pub struct ParsedArgs {
-    pub values: Values,
-    pub positionals: Vec<String>,
+impl ParsedArgs {
+    pub fn has(&self, name: &str) -> bool {
+        self.values.iter().any(|(given, _)| *given == name)
+    }
+
+    /// A repeated option keeps its last value.
+    pub fn value(&self, name: &str) -> Option<&str> {
+        self.values
+            .iter()
+            .rev()
+            .find(|(given, _)| *given == name)
+            .and_then(|(_, value)| value.as_deref())
+    }
+
+    pub fn operands(&self) -> &[String] {
+        self.positionals.get(self.command_len..).unwrap_or_default()
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -122,49 +90,57 @@ struct Token {
     inline_value: bool,
 }
 
-/// Mirrors Node's `util.parseArgs` in strict mode with positionals allowed, including its error
-/// messages, so both builds reject the same command lines with the same text.
-pub fn parse(args: &[String]) -> Result<ParsedArgs, ParseError> {
-    let mut parsed = ParsedArgs::default();
-    let mut remaining: VecDeque<String> = args.iter().cloned().collect();
+fn with_root<'a>(options: impl IntoIterator<Item = &'a OptionSpec>) -> Vec<&'a OptionSpec> {
+    options.into_iter().chain(ROOT).collect()
+}
+
+fn scan(argv: &[String], known: &[&OptionSpec]) -> (Vec<Token>, Vec<String>) {
+    let mut tokens = Vec::new();
+    let mut positionals = Vec::new();
+    let mut remaining: VecDeque<String> = argv.iter().cloned().collect();
     while let Some(arg) = remaining.pop_front() {
         if arg == "--" {
-            parsed.positionals.extend(remaining.drain(..));
+            positionals.extend(remaining.drain(..));
             break;
         }
         let token = if let Some(long) = arg.strip_prefix("--") {
-            long_token(long, &mut remaining)
+            long_token(long, &mut remaining, known)
         } else if let Some(shorts) = arg.strip_prefix('-').filter(|shorts| !shorts.is_empty()) {
-            if is_short_group(shorts) {
-                expand_short_group(shorts, &mut remaining);
+            if is_short_group(shorts, known) {
+                expand_short_group(shorts, &mut remaining, known);
                 continue;
             }
-            short_token(shorts, &mut remaining)
+            short_token(shorts, &mut remaining, known)
         } else {
-            parsed.positionals.push(arg);
+            positionals.push(arg);
             continue;
         };
-        let spec = check(&token)?;
-        (spec.apply)(&mut parsed.values, token.value);
+        tokens.push(token);
     }
-    reject_update_only_options(&parsed)?;
-    Ok(parsed)
+    (tokens, positionals)
 }
 
-fn reject_update_only_options(parsed: &ParsedArgs) -> Result<(), ParseError> {
-    if parsed.positionals.first().map(String::as_str) == Some("update") {
-        return Ok(());
+/// Mirrors Node's `util.parseArgs` in strict mode with positionals allowed, including its error
+/// messages, so both builds reject the same command lines with the same text.
+pub fn parse(argv: &[String], options: &[OptionSpec]) -> Result<ParsedArgs, ParseError> {
+    let known = with_root(options);
+    let (tokens, positionals) = scan(argv, &known);
+    let mut values = Vec::new();
+    for token in tokens {
+        let spec = check(&token, &known)?;
+        values.push((spec.name, token.value));
     }
-    let misplaced = [
-        ("--check", parsed.values.check),
-        ("--force", parsed.values.force),
-    ]
-    .into_iter()
-    .find_map(|(name, given)| given.then_some(name));
-    match misplaced {
-        Some(name) => Err(unknown_option(name)),
-        None => Ok(()),
-    }
+    Ok(ParsedArgs {
+        positionals,
+        command_len: 0,
+        values,
+    })
+}
+
+/// The positionals alone, to find the command before its options are known. `known` holds the
+/// options of every command, so that an option value is not taken for a command word.
+pub fn words(argv: &[String], known: &[&OptionSpec]) -> Vec<String> {
+    scan(argv, &with_root(known.iter().copied())).1
 }
 
 fn unknown_option(raw_name: &str) -> ParseError {
@@ -175,30 +151,34 @@ fn unknown_option(raw_name: &str) -> ParseError {
     ))
 }
 
-fn find(name: &str) -> Option<&'static OptionSpec> {
-    OPTIONS.iter().find(|spec| spec.name == name)
+fn find<'a>(name: &str, known: &[&'a OptionSpec]) -> Option<&'a OptionSpec> {
+    known.iter().copied().find(|spec| spec.name == name)
 }
 
-fn kind_of(name: &str) -> Option<Kind> {
-    find(name).map(|spec| spec.kind)
+fn kind_of(name: &str, known: &[&OptionSpec]) -> Option<Kind> {
+    find(name, known).map(|spec| spec.kind)
 }
 
-fn long_name_for_short(short: char) -> String {
-    OPTIONS
+fn long_name_for_short(short: char, known: &[&OptionSpec]) -> String {
+    known
         .iter()
         .find(|spec| spec.short == Some(short))
         .map_or_else(|| short.to_string(), |spec| spec.name.to_string())
 }
 
-fn take_value_if_string(name: &str, remaining: &mut VecDeque<String>) -> Option<String> {
-    if kind_of(name) == Some(Kind::String) {
+fn take_value_if_string(
+    name: &str,
+    remaining: &mut VecDeque<String>,
+    known: &[&OptionSpec],
+) -> Option<String> {
+    if kind_of(name, known) == Some(Kind::String) {
         remaining.pop_front()
     } else {
         None
     }
 }
 
-fn long_token(long: &str, remaining: &mut VecDeque<String>) -> Token {
+fn long_token(long: &str, remaining: &mut VecDeque<String>, known: &[&OptionSpec]) -> Token {
     // Node treats the token as `--name=value` only when an '=' follows the first name character,
     // then splits at the first '=': `--=x` is an option named `=x`, `--=a=b` one with an empty name.
     let has_inline_value = long.chars().skip(1).any(|c| c == '=');
@@ -212,24 +192,26 @@ fn long_token(long: &str, remaining: &mut VecDeque<String>) -> Token {
         None => Token {
             name: long.to_string(),
             raw_name: format!("--{long}"),
-            value: take_value_if_string(long, remaining),
+            value: take_value_if_string(long, remaining, known),
             inline_value: false,
         },
     }
 }
 
-fn is_short_group(shorts: &str) -> bool {
+fn is_short_group(shorts: &str, known: &[&OptionSpec]) -> bool {
     let mut chars = shorts.chars();
     let first = chars.next();
     chars.next().is_some()
-        && first.is_some_and(|c| kind_of(&long_name_for_short(c)) != Some(Kind::String))
+        && first
+            .is_some_and(|c| kind_of(&long_name_for_short(c, known), known) != Some(Kind::String))
 }
 
-fn expand_short_group(shorts: &str, remaining: &mut VecDeque<String>) {
+fn expand_short_group(shorts: &str, remaining: &mut VecDeque<String>, known: &[&OptionSpec]) {
     let mut expanded = Vec::new();
     for (index, c) in shorts.char_indices() {
         let rest = &shorts[index + c.len_utf8()..];
-        if kind_of(&long_name_for_short(c)) == Some(Kind::String) && !rest.is_empty() {
+        if kind_of(&long_name_for_short(c, known), known) == Some(Kind::String) && !rest.is_empty()
+        {
             expanded.push(format!("-{c}{rest}"));
             break;
         }
@@ -240,13 +222,13 @@ fn expand_short_group(shorts: &str, remaining: &mut VecDeque<String>) {
     }
 }
 
-fn short_token(shorts: &str, remaining: &mut VecDeque<String>) -> Token {
+fn short_token(shorts: &str, remaining: &mut VecDeque<String>, known: &[&OptionSpec]) -> Token {
     let mut chars = shorts.chars();
     let short = chars.next().unwrap_or_default();
     let rest = chars.as_str();
-    let name = long_name_for_short(short);
+    let name = long_name_for_short(short, known);
     let (value, inline_value) = if rest.is_empty() {
-        (take_value_if_string(&name, remaining), false)
+        (take_value_if_string(&name, remaining, known), false)
     } else {
         (Some(rest.to_string()), true)
     };
@@ -258,8 +240,8 @@ fn short_token(shorts: &str, remaining: &mut VecDeque<String>) -> Token {
     }
 }
 
-fn check(token: &Token) -> Result<&'static OptionSpec, ParseError> {
-    let Some(spec) = find(&token.name) else {
+fn check<'a>(token: &Token, known: &[&'a OptionSpec]) -> Result<&'a OptionSpec, ParseError> {
+    let Some(spec) = find(&token.name, known) else {
         return Err(unknown_option(&token.raw_name));
     };
     let label = match spec.short {

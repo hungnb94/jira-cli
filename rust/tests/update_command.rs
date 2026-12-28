@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use jira::args;
-use jira::commands::update::{UpdateEnv, run};
+use jira::commands::update::{OPTIONS, UpdateEnv, run};
 use jira::ctx::{Ctx, Http, Invocation, Platform, RawResponse, Request, RunResult, Runner};
 use jira::update::install::Replace;
 use jira::update::release::{REPO, asset_url};
@@ -131,7 +131,7 @@ struct Outcome {
 
 fn run_update(http: &FakeHttp, exe: &Path, current: &str, argv: &[&str]) -> Outcome {
     let argv: Vec<String> = argv.iter().map(|arg| arg.to_string()).collect();
-    let parsed = args::parse(&argv).unwrap();
+    let parsed = args::parse(&argv, OPTIONS).unwrap();
     let (mut out, mut err) = (Vec::new(), Vec::new());
     let mut input = io::empty();
     let code = {

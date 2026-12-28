@@ -74,14 +74,8 @@ pub fn login(args: &ParsedArgs, ctx: &mut Ctx) -> i32 {
 }
 
 fn try_login(args: &ParsedArgs, ctx: &mut Ctx) -> Result<(), String> {
-    let site = normalize_site(args.values.site.as_deref().unwrap_or_default());
-    let email = args
-        .values
-        .email
-        .as_deref()
-        .unwrap_or_default()
-        .trim()
-        .to_string();
+    let site = normalize_site(args.value("site").unwrap_or_default());
+    let email = args.value("email").unwrap_or_default().trim().to_string();
     if !is_site(&site) {
         return Err("--site must look like <name>.atlassian.net".to_string());
     }
@@ -102,7 +96,7 @@ fn try_login(args: &ParsedArgs, ctx: &mut Ctx) -> Result<(), String> {
     let (api_base, user) = resolve_api_base(ctx.http, &site, &email, &token)?;
     let path = config_path(ctx)?;
     let previous = config::load_config(&path).map_err(|error| error.to_string())?;
-    let prompt_on_read = !args.values.allow_silent_read;
+    let prompt_on_read = !args.has("allow-silent-read");
     let deps = store_deps(ctx)?;
     let candidates = credential_store::candidates(ctx.platform, &deps);
     let (store, skipped) =

@@ -19,7 +19,6 @@ use std::io::{self, IsTerminal, Write};
 
 use ctx::{Ctx, Platform, ProcessRunner};
 use http::UreqHttp;
-use usage::USAGE;
 
 fn process_env(name: &str) -> Option<String> {
     std::env::var_os(name).map(|value| value.to_string_lossy().into_owned())
@@ -44,23 +43,6 @@ pub fn run(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i32 {
     run_with(args, &mut ctx)
 }
 
-/// Parse errors first, then `--version`, then help, then the command, so every flag combination
-/// exits the same way.
 pub fn run_with(args: &[String], ctx: &mut Ctx) -> i32 {
-    let parsed = match args::parse(args) {
-        Ok(parsed) => parsed,
-        Err(error) => {
-            let _ = writeln!(ctx.err, "jira: {error}");
-            return 1;
-        }
-    };
-    if parsed.values.version {
-        let _ = writeln!(ctx.out, "{}", env!("CARGO_PKG_VERSION"));
-        return 0;
-    }
-    if parsed.values.help || parsed.positionals.is_empty() {
-        let _ = writeln!(ctx.out, "{USAGE}");
-        return 0;
-    }
-    commands::dispatch(commands::COMMANDS, &parsed, ctx)
+    commands::dispatch(commands::COMMANDS, args, ctx)
 }

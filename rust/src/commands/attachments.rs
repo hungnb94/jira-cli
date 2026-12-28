@@ -16,8 +16,8 @@ const NOT_LOGGED_IN: &str =
 
 fn issue_key(args: &ParsedArgs) -> Result<String, String> {
     let key = args
-        .positionals
-        .get(1)
+        .operands()
+        .first()
         .map(|key| key.to_uppercase())
         .unwrap_or_default();
     check_issue_key(&key)?;
@@ -59,11 +59,11 @@ pub fn list(args: &ParsedArgs, ctx: &mut Ctx) -> i32 {
 
 fn try_list(args: &ParsedArgs, ctx: &mut Ctx) -> Result<(), String> {
     let key = issue_key(args)?;
-    let filter = args.values.filter.as_deref();
+    let filter = args.value("filter");
     let attachments = with_client(ctx, |client| {
         Ok(select_attachments(client.list_attachments(&key)?, filter))
     })?;
-    if args.values.json {
+    if args.has("json") {
         let _ = writeln!(ctx.out, "{}", to_json(&attachments));
         return Ok(());
     }
@@ -88,13 +88,13 @@ pub fn upload(args: &ParsedArgs, ctx: &mut Ctx) -> i32 {
 
 fn try_upload(args: &ParsedArgs, ctx: &mut Ctx) -> Result<(), String> {
     let key = issue_key(args)?;
-    let files = open_upload_files(args.positionals.get(2..).unwrap_or_default())?;
+    let files = open_upload_files(args.operands().get(1..).unwrap_or_default())?;
     let created = with_client(ctx, |client| {
         client
             .upload_attachments(&key, &files)
             .map_err(|error| explain_upload_error(error, &key))
     })?;
-    if args.values.json {
+    if args.has("json") {
         let _ = writeln!(ctx.out, "{}", to_json(&created));
         return Ok(());
     }
@@ -113,23 +113,19 @@ pub fn get(args: &ParsedArgs, ctx: &mut Ctx) -> i32 {
 
 fn try_get(args: &ParsedArgs, ctx: &mut Ctx) -> Result<i32, String> {
     let key = issue_key(args)?;
-    let max_mb = args
-        .values
-        .max_size
-        .as_deref()
-        .map_or(DEFAULT_MAX_MB, js_number);
+    let max_mb = args.value("max-size").map_or(DEFAULT_MAX_MB, js_number);
     if !max_mb.is_finite() || max_mb <= 0.0 {
         return Err("--max-size must be a positive number of MB".to_string());
     }
-    let out_dir = std::path::absolute(PathBuf::from(args.values.out.as_deref().unwrap_or(&key)))
+    let out_dir = std::path::absolute(PathBuf::from(args.value("out").unwrap_or(&key)))
         .map_err(|error| error.to_string())?;
     let options = DownloadOptions {
         out_dir: &out_dir,
-        filter: args.values.filter.as_deref(),
+        filter: args.value("filter"),
         max_bytes: (max_mb * 1024.0 * 1024.0).floor(),
     };
     let results = with_client(ctx, |client| download_attachments(client, &key, &options))?;
-    if args.values.json {
+    if args.has("json") {
         let _ = writeln!(ctx.out, "{}", to_json(&results));
     } else {
         print_results(ctx, &key, &results);
