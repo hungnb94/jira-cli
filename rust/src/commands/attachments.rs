@@ -46,6 +46,12 @@ fn attachment_row(a: &Attachment) -> String {
     )
 }
 
+fn print_rows(ctx: &mut Ctx, attachments: &[Attachment]) {
+    for attachment in attachments {
+        let _ = writeln!(ctx.out, "{}", attachment_row(attachment));
+    }
+}
+
 pub fn list(args: &ParsedArgs, ctx: &mut Ctx) -> Result<i32, CliError> {
     let key = issue_key(args)?;
     let filter = args.value("filter");
@@ -62,9 +68,7 @@ pub fn list(args: &ParsedArgs, ctx: &mut Ctx) -> Result<i32, CliError> {
             None => writeln!(ctx.out, "{key} has no attachments."),
         };
     }
-    for attachment in &attachments {
-        let _ = writeln!(ctx.out, "{}", attachment_row(attachment));
-    }
+    print_rows(ctx, &attachments);
     Ok(0)
 }
 
@@ -80,9 +84,7 @@ pub fn upload(args: &ParsedArgs, ctx: &mut Ctx) -> Result<i32, CliError> {
         let _ = writeln!(ctx.out, "{}", json_text(&created));
         return Ok(0);
     }
-    for attachment in &created {
-        let _ = writeln!(ctx.out, "{}", attachment_row(attachment));
-    }
+    print_rows(ctx, &created);
     Ok(0)
 }
 
