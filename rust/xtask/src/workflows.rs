@@ -165,10 +165,81 @@ fn no_workflow_uses_node_or_npm() {
 #[test]
 fn ci_installs_the_latest_release_only_when_it_has_jira_assets() {
     let text = workflow("ci.yml");
-    let install = job(&text, "install-sh");
-    let lint = install.find("shellcheck -s sh install.sh");
-    let lookup = install.find(r#"any(startswith("jira-"))"#);
-    assert!(lint.expect("lint missing") < lookup.expect("asset lookup missing"));
+    let rust = job(&text, "rust");
+    let lint = rust.find("shellcheck -s sh install.sh");
+    let install = rust.find("uses: ./.github/actions/check-install");
+    assert!(lint.expect("lint missing") < install.expect("install check missing"));
+    let action = workflow("../actions/check-install/action.yml");
+    assert!(action.contains(r#"any(startswith("jira-"))"#));
     let condition = "if: steps.release.outputs.has_jira == 'true'";
-    assert_eq!(install.matches(condition).count(), 2);
+    assert_eq!(action.matches(condition).count(), 2);
+}
+
+#[test]
+fn required_and_release_jobs_avoid_the_scarce_apple_silicon_runners() {
+    for name in ["ci.yml", "release.yml", "release-assets.yml"] {
+        let text = workflow(name);
+        for scarce in ["macos-latest", "macos-15\n", "macos-26\n"] {
+            assert!(!text.contains(scarce), "{name} uses {}", scarce.trim());
+        }
+    }
+}
+
+#[test]
+fn ci_asks_for_one_macos_runner_per_run() {
+    assert_eq!(workflow("ci.yml").matches("macos-").count(), 1);
+}
+
+#[test]
+fn ci_result_fails_unless_every_platform_passed() {
+    let text = workflow("ci.yml");
+    let result = job(&text, "result");
+    assert!(result.contains("name: CI result\n"));
+    assert!(result.contains("if: always()"));
+    assert!(result.contains("needs: rust\n"));
+    assert!(result.contains(r#"test "${{ needs.rust.result }}" = success"#));
+}
+
+#[test]
+fn ci_builds_the_release_binary_only_after_a_merge() {
+    let text = workflow("ci.yml");
+    let step = text
+        .split("- name: Build the release binary\n")
+        .nth(1)
+        .unwrap();
+    assert!(
+        step.trim_start()
+            .starts_with("if: github.event_name == 'push'\n")
+    );
+}
+
+#[test]
+fn only_ci_restores_a_build_cache() {
+    assert!(workflow("ci.yml").contains("Swatinem/rust-cache@"));
+    for name in ["release.yml", "release-assets.yml"] {
+        let text = workflow(name);
+        assert!(!text.contains("cache@"), "{name} restores a cache");
+    }
+}
+
+#[test]
+fn the_cross_built_apple_silicon_binary_is_checked_before_packaging() {
+    let text = workflow("release-assets.yml");
+    let build = job(&text, "build");
+    let arch = build.find("lipo -archs").expect("arch check missing");
+    let signature = build
+        .find("codesign --verify")
+        .expect("signature check missing");
+    let pack = build.find("package pack").expect("packaging missing");
+    assert!(arch < pack && signature < pack);
+}
+
+#[test]
+fn the_apple_silicon_check_runs_apart_from_ci_and_release() {
+    let text = workflow("apple-silicon-check.yml");
+    assert!(text.contains("runs-on: macos-latest"));
+    assert!(text.contains("uses: ./.github/actions/check-install"));
+    for name in ["ci.yml", "release.yml", "release-assets.yml"] {
+        assert!(!workflow(name).contains("uses: ./.github/workflows/apple-silicon-check.yml"));
+    }
 }

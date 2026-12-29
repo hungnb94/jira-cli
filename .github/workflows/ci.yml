@@ -17,10 +17,13 @@ jobs:
   rust:
     name: Rust (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        # Intel macOS: GitHub often has no Apple silicon runner free and cancels the
+        # job after 15 minutes in the queue.
+        os: [ubuntu-latest, macos-15-intel, windows-latest]
     defaults:
       run:
         shell: bash
@@ -32,6 +35,12 @@ jobs:
         run: |
           rustup toolchain install stable --profile minimal --component rustfmt,clippy
           rustup default stable
+
+      - name: Restore the compiled dependencies
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: rust
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Check formatting
         working-directory: rust
@@ -46,51 +55,25 @@ jobs:
         run: cargo test --locked
 
       - name: Build the release binary
+        if: github.event_name == 'push'
         working-directory: rust
         run: cargo build --release --locked
-
-  install-sh:
-    name: install.sh (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Lint install.sh
         if: runner.os == 'Linux'
         run: shellcheck -s sh install.sh
 
-      # Remove this condition once 1.0.0 is released: older releases have no jira assets.
-      - name: Check whether the latest release has jira assets
-        id: release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          has_jira="$(gh release view --repo "$GITHUB_REPOSITORY" --json assets --jq '[.assets[].name] | any(startswith("jira-"))')"
-          echo "has_jira=${has_jira}" >> "$GITHUB_OUTPUT"
-          if [ "${has_jira}" != true ]; then
-            echo "::notice::The latest release has no jira assets; skipping the install check"
-          fi
+      - name: Install the latest release and check its version
+        if: runner.os != 'Windows'
+        uses: ./.github/actions/check-install
 
-      - name: Install the latest release with install.sh
-        if: steps.release.outputs.has_jira == 'true'
-        env:
-          JIRA_INSTALL_DIR: ${{ runner.temp }}/jira-bin
-        run: sh install.sh
-
-      - name: Check jira --version matches the latest release tag
-        if: steps.release.outputs.has_jira == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          tag="$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)"
-          expected="${tag#v}"
-          actual="$("$RUNNER_TEMP/jira-bin/jira" --version)"
-          if [ "$actual" != "$expected" ]; then
-            echo "jira --version printed '${actual}', expected '${expected}'"
-            exit 1
-          fi
+  # The only CI check that branch protection requires, so changing the runners
+  # above needs no change to the repository settings.
+  result:
+    name: CI result
+    if: always()
+    needs: rust
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fail unless every platform passed
+        run: test "${{ needs.rust.result }}" = success
