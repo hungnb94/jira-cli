@@ -1,33 +1,32 @@
-use super::shared::{Session, config_path, fail, printable, session, store_deps};
+use std::thread;
+
+use super::shared::{Session, config_path, printable, session, store_deps};
+use crate::api::request::encode_uri_component;
+use crate::api::site::{GATEWAY, cloud_id};
 use crate::args::ParsedArgs;
+use crate::cli_error::CliError;
 use crate::config::{self, Config};
 use crate::credential_store::{self, CredentialStore, LEGACY_STORE, StoreDeps};
 use crate::ctx::{Ctx, Http, HttpResponse};
 use crate::hidden_input::prompt_hidden;
+use crate::usage::SKILL_COMMAND;
 
-const SKILL_HINT: &str =
-    "Tip: add the agent skill with: npx skills add hungnb94/jira-cli --skill jira-attachments";
 const TOKEN_REJECTED: &str = "Token rejected. Check the email, the token, and that it has scopes read:jira-work and read:jira-user";
 
-pub fn status(_args: &ParsedArgs, ctx: &mut Ctx) -> i32 {
-    let Session { config, store } = match session(ctx) {
-        Ok(Some(session)) => session,
-        Ok(None) => {
-            let _ = writeln!(ctx.out, "Not logged in.");
-            return 1;
-        }
-        Err(message) => return fail(ctx, &message),
+pub fn status(_args: &ParsedArgs, ctx: &mut Ctx) -> Result<i32, CliError> {
+    let Some(Session { config, store, .. }) = session(ctx)? else {
+        let _ = writeln!(ctx.out, "Not logged in.");
+        return Ok(1);
     };
-    let stored = match store.has(&config.email) {
-        Ok(stored) => stored,
-        Err(error) => return fail(ctx, &error.to_string()),
-    };
+    let stored = store
+        .has(&config.email)
+        .map_err(|error| error.to_string())?;
     let _ = writeln!(
         ctx.out,
         "{}",
         render_status(&config, &store.label(), stored)
     );
-    if stored { 0 } else { 1 }
+    Ok(if stored { 0 } else { 1 })
 }
 
 pub fn render_status(config: &Config, label: &str, stored: bool) -> String {
@@ -45,43 +44,30 @@ pub fn render_status(config: &Config, label: &str, stored: bool) -> String {
     lines.join("\n")
 }
 
-pub fn logout(_args: &ParsedArgs, ctx: &mut Ctx) -> i32 {
-    let Session { config, store } = match session(ctx) {
-        Ok(Some(session)) => session,
-        Ok(None) => {
-            let _ = writeln!(ctx.out, "Not logged in.");
-            return 0;
-        }
-        Err(message) => return fail(ctx, &message),
+pub fn logout(_args: &ParsedArgs, ctx: &mut Ctx) -> Result<i32, CliError> {
+    let Some(Session { config, store, .. }) = session(ctx)? else {
+        let _ = writeln!(ctx.out, "Not logged in.");
+        return Ok(0);
     };
-    match store.delete(&config.email) {
-        Ok(true) => {
-            let _ = writeln!(ctx.out, "Token removed from {}.", store.label());
-        }
-        Ok(false) => {
-            let _ = writeln!(ctx.out, "No token was stored.");
-        }
-        Err(error) => return fail(ctx, &error.to_string()),
-    }
-    0
+    let removed = store
+        .delete(&config.email)
+        .map_err(|error| error.to_string())?;
+    let _ = if removed {
+        writeln!(ctx.out, "Token removed from {}.", store.label())
+    } else {
+        writeln!(ctx.out, "No token was stored.")
+    };
+    Ok(0)
 }
 
-pub fn login(args: &ParsedArgs, ctx: &mut Ctx) -> i32 {
-    match try_login(args, ctx) {
-        Ok(()) => 0,
-        Err(message) => fail(ctx, &message),
-    }
+pub fn login(args: &ParsedArgs, ctx: &mut Ctx) -> Result<i32, CliError> {
+    try_login(args, ctx)?;
+    Ok(0)
 }
 
 fn try_login(args: &ParsedArgs, ctx: &mut Ctx) -> Result<(), String> {
-    let site = normalize_site(args.values.site.as_deref().unwrap_or_default());
-    let email = args
-        .values
-        .email
-        .as_deref()
-        .unwrap_or_default()
-        .trim()
-        .to_string();
+    let site = normalize_site(args.value("site").unwrap_or_default());
+    let email = args.value("email").unwrap_or_default().trim().to_string();
     if !is_site(&site) {
         return Err("--site must look like <name>.atlassian.net".to_string());
     }
@@ -102,7 +88,7 @@ fn try_login(args: &ParsedArgs, ctx: &mut Ctx) -> Result<(), String> {
     let (api_base, user) = resolve_api_base(ctx.http, &site, &email, &token)?;
     let path = config_path(ctx)?;
     let previous = config::load_config(&path).map_err(|error| error.to_string())?;
-    let prompt_on_read = !args.values.allow_silent_read;
+    let prompt_on_read = !args.has("allow-silent-read");
     let deps = store_deps(ctx)?;
     let candidates = credential_store::candidates(ctx.platform, &deps);
     let (store, skipped) =
@@ -136,7 +122,7 @@ fn try_login(args: &ParsedArgs, ctx: &mut Ctx) -> Result<(), String> {
     let name = user.unwrap_or(email);
     let _ = writeln!(ctx.out, "Logged in as {} via {api_base}", printable(&name));
     let _ = writeln!(ctx.out, "Token stored in {label}.");
-    let _ = writeln!(ctx.out, "{SKILL_HINT}");
+    let _ = writeln!(ctx.out, "Tip: add the agent skill with: {SKILL_COMMAND}");
     Ok(())
 }
 
@@ -174,19 +160,6 @@ fn is_email(email: &str) -> bool {
         && domain
             .char_indices()
             .any(|(i, c)| c == '.' && i > 0 && i + 1 < domain.len())
-}
-
-/// Same escaping as JavaScript's `encodeURIComponent`.
-fn encode_uri_component(text: &str) -> String {
-    let mut encoded = String::new();
-    for byte in text.bytes() {
-        if byte.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&byte) {
-            encoded.push(char::from(byte));
-        } else {
-            encoded.push_str(&format!("%{byte:02X}"));
-        }
-    }
-    encoded
 }
 
 fn is_ok(response: &HttpResponse) -> bool {
@@ -232,24 +205,8 @@ fn resolve_api_base(
     if let Myself::User(name) = myself(http, &direct, email, token)? {
         return Ok((direct, name));
     }
-    let tenant = http.get(&format!("https://{site}/_edge/tenant_info"), None)?;
-    if !is_ok(&tenant) {
-        return Err(format!(
-            "Could not resolve cloudId for {site} (HTTP {})",
-            tenant.status
-        ));
-    }
-    let tenant: serde_json::Value = serde_json::from_str(&tenant.body)
-        .map_err(|error| format!("Could not resolve cloudId for {site}: {error}"))?;
-    let cloud_id = tenant
-        .get("cloudId")
-        .and_then(serde_json::Value::as_str)
-        .filter(|id| !id.is_empty())
-        .ok_or_else(|| format!("Could not resolve cloudId for {site}"))?;
-    let gateway = format!(
-        "https://api.atlassian.com/ex/jira/{}",
-        encode_uri_component(cloud_id)
-    );
+    let cloud_id = cloud_id(http, site, &thread::sleep)?;
+    let gateway = format!("{GATEWAY}{}", encode_uri_component(&cloud_id));
     match myself(http, &gateway, email, token)? {
         Myself::User(name) => Ok((gateway, name)),
         Myself::Rejected => Err(TOKEN_REJECTED.to_string()),

@@ -64,11 +64,11 @@ pub fn home_dir(env: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
 pub fn config_dir(env: impl Fn(&str) -> Option<OsString>, home: &Path) -> PathBuf {
     non_empty(&env, "XDG_CONFIG_HOME")
         .map_or_else(|| home.join(".config"), PathBuf::from)
-        .join("jat")
+        .join("jira")
 }
 
 pub fn config_path(env: impl Fn(&str) -> Option<OsString>, home: &Path) -> PathBuf {
-    non_empty(&env, "JAT_CONFIG")
+    non_empty(&env, "JIRA_CONFIG")
         .map_or_else(|| config_dir(&env, home).join("config.json"), PathBuf::from)
 }
 

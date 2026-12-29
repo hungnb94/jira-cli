@@ -1,14 +1,17 @@
 use std::path::Path;
 
 use super::shared::fail;
-use crate::args::ParsedArgs;
+use crate::args::{OptionSpec, ParsedArgs, flag};
+use crate::cli_error::CliError;
 use crate::ctx::Ctx;
 use crate::update::install::{Replace, replace_binary};
 use crate::update::version::Version;
 use crate::update::{archive, release, target};
 
-const UPDATE_USAGE: &str = "Usage: jat update [--check] [<version>] [--force]";
+pub const USAGE: &str = "jira update [--check] [<version>] [--force]";
 const EXIT_UPDATE_AVAILABLE: i32 = 10;
+
+pub const OPTIONS: &[OptionSpec] = &[flag("check"), flag("force")];
 
 pub struct UpdateEnv<'a> {
     pub current: &'a str,
@@ -17,21 +20,19 @@ pub struct UpdateEnv<'a> {
     pub replace: Replace,
 }
 
-pub fn update(args: &ParsedArgs, ctx: &mut Ctx) -> i32 {
-    let Some(target) = target::current() else {
-        return fail(ctx, "No prebuilt jat for this OS and CPU");
-    };
-    let exe = match std::env::current_exe() {
-        Ok(exe) => exe.canonicalize().unwrap_or(exe),
-        Err(error) => return fail(ctx, &format!("Cannot locate the jat binary: {error}")),
-    };
+pub fn update(args: &ParsedArgs, ctx: &mut Ctx) -> Result<i32, CliError> {
+    let target =
+        target::current().ok_or_else(|| "No prebuilt jira for this OS and CPU".to_string())?;
+    let exe = std::env::current_exe()
+        .map_err(|error| format!("Cannot locate the jira binary: {error}"))?;
+    let exe = exe.canonicalize().unwrap_or(exe);
     let env = UpdateEnv {
         current: env!("CARGO_PKG_VERSION"),
         target,
         exe: &exe,
         replace: Replace::current(),
     };
-    run(args, ctx, &env)
+    Ok(run(args, ctx, &env))
 }
 
 pub fn run(args: &ParsedArgs, ctx: &mut Ctx, env: &UpdateEnv) -> i32 {
@@ -47,7 +48,7 @@ fn say(ctx: &mut Ctx, message: &str) {
 
 fn requested_version(args: &ParsedArgs) -> Result<Option<Version>, String> {
     if args.positionals.len() > 2 {
-        return Err(UPDATE_USAGE.to_string());
+        return Err(format!("Usage: {USAGE}"));
     }
     args.positionals
         .get(1)
@@ -58,7 +59,7 @@ fn requested_version(args: &ParsedArgs) -> Result<Option<Version>, String> {
 fn try_run(args: &ParsedArgs, ctx: &mut Ctx, env: &UpdateEnv) -> Result<i32, String> {
     let current = Version::parse(env.current)?;
     let requested = requested_version(args)?;
-    if args.values.check {
+    if args.has("check") {
         if requested.is_some() {
             return Err("--check does not take a version".to_string());
         }
@@ -75,12 +76,12 @@ fn try_run(args: &ParsedArgs, ctx: &mut Ctx, env: &UpdateEnv) -> Result<i32, Str
     if requested.is_none() && desired < current {
         say(
             ctx,
-            &format!("jat {current} is newer than the latest release {desired}; nothing to do"),
+            &format!("jira {current} is newer than the latest release {desired}; nothing to do"),
         );
         return Ok(0);
     }
     if desired < current {
-        if !args.values.force {
+        if !args.has("force") {
             return Err(format!(
                 "Refusing to downgrade {current} → {desired}; pass --force to install it"
             ));

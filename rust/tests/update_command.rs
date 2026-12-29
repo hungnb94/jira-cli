@@ -5,15 +5,17 @@ use std::io::{self, Cursor, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use jat::args;
-use jat::commands::update::{UpdateEnv, run};
-use jat::ctx::{Ctx, Http, Invocation, Platform, RawResponse, Request, RunResult, Runner};
-use jat::update::install::Replace;
-use jat::update::release::{REPO, asset_url};
+use jira::args;
+use jira::commands::update::{OPTIONS, UpdateEnv, run};
+use jira::ctx::{
+    Ctx, Http, Invocation, Platform, RawResponse, Request, RunResult, Runner, SendError,
+};
+use jira::update::install::Replace;
+use jira::update::release::{REPO, asset_url};
 use sha2::{Digest, Sha256};
 
 const TARGET: &str = "x86_64-unknown-linux-musl";
-const ASSET: &str = "jat-x86_64-unknown-linux-musl.tar.gz";
+const ASSET: &str = "jira-x86_64-unknown-linux-musl.tar.gz";
 const LATEST: &str = "https://github.com/hungnb94/jira-cli/releases/latest";
 
 type Sent = (String, bool, Vec<(String, String)>);
@@ -62,7 +64,7 @@ impl FakeHttp {
 }
 
 impl Http for FakeHttp {
-    fn send(&self, request: Request) -> Result<RawResponse, String> {
+    fn send(&self, request: Request) -> Result<RawResponse, SendError> {
         let headers = request
             .headers
             .iter()
@@ -77,7 +79,7 @@ impl Http for FakeHttp {
                 headers: Vec::new(),
                 body: Box::new(io::empty()),
             }),
-            Some(Err(message)) => Err(message.clone()),
+            Some(Err(message)) => Err(message.clone().into()),
             Some(Ok((status, headers, body))) => Ok(RawResponse {
                 status: *status,
                 headers: headers.clone(),
@@ -97,7 +99,7 @@ fn tar_gz(binary: &[u8]) -> Vec<u8> {
     header.set_size(binary.len() as u64);
     header.set_mode(0o755);
     header.set_cksum();
-    builder.append_data(&mut header, "jat", binary).unwrap();
+    builder.append_data(&mut header, "jira", binary).unwrap();
     let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
     gz.write_all(&builder.into_inner().unwrap()).unwrap();
     gz.finish().unwrap()
@@ -131,7 +133,7 @@ struct Outcome {
 
 fn run_update(http: &FakeHttp, exe: &Path, current: &str, argv: &[&str]) -> Outcome {
     let argv: Vec<String> = argv.iter().map(|arg| arg.to_string()).collect();
-    let parsed = args::parse(&argv).unwrap();
+    let parsed = args::parse(&argv, OPTIONS).unwrap();
     let (mut out, mut err) = (Vec::new(), Vec::new());
     let mut input = io::empty();
     let code = {
@@ -161,7 +163,7 @@ fn run_update(http: &FakeHttp, exe: &Path, current: &str, argv: &[&str]) -> Outc
 }
 
 fn exe_in(dir: &Path) -> PathBuf {
-    let exe = dir.join("jat");
+    let exe = dir.join("jira");
     fs::write(&exe, "old").unwrap();
     exe
 }
@@ -200,7 +202,7 @@ fn assert_only_github_without_credentials(http: &FakeHttp) {
 fn assert_kept(dir: &Path, exe: &Path, outcome: &Outcome) {
     assert_ne!(outcome.code, 0, "{}", outcome.err);
     assert_eq!(fs::read(exe).unwrap(), b"old");
-    assert_eq!(names(dir), ["jat"]);
+    assert_eq!(names(dir), ["jira"]);
 }
 
 #[test]
@@ -216,7 +218,7 @@ fn installs_the_latest_version_from_github_without_credentials() {
         (0, "updated 0.6.0 → 0.7.0\n")
     );
     assert_eq!(fs::read(&exe).unwrap(), b"new-binary");
-    assert_eq!(names(&dir), ["jat"]);
+    assert_eq!(names(&dir), ["jira"]);
     assert_only_github_without_credentials(&http);
 }
 
@@ -244,7 +246,7 @@ fn a_build_newer_than_the_latest_release_says_so_and_changes_nothing() {
         (outcome.code, outcome.out.as_str()),
         (
             0,
-            "jat 0.6.0 is newer than the latest release 0.5.0; nothing to do\n"
+            "jira 0.6.0 is newer than the latest release 0.5.0; nothing to do\n"
         )
     );
     assert_eq!(fs::read(&exe).unwrap(), b"old");
@@ -259,7 +261,7 @@ fn check_with_a_version_is_rejected_without_any_request() {
     let outcome = run_update(&http, &exe, "0.6.0", &["update", "1.2.0", "--check"]);
     assert_eq!(
         (outcome.code, outcome.err.as_str()),
-        (1, "jat: --check does not take a version\n")
+        (1, "jira: --check does not take a version\n")
     );
     assert!(http.sent.borrow().is_empty());
 }

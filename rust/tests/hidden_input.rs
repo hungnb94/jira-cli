@@ -1,6 +1,6 @@
 use std::io::Cursor;
 
-use jat::hidden_input::{PromptError, prompt_hidden, read_hidden};
+use jira::hidden_input::{PromptError, prompt_hidden, read_hidden};
 
 const NOT_A_TERMINAL: &str =
     "stdin is not a terminal; reading the token from the first line of stdin\n";

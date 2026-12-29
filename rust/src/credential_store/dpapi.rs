@@ -85,7 +85,7 @@ impl CredentialStore for DpapiStore<'_> {
     fn read(&self, account: &str) -> Result<String, StoreError> {
         let Some(blob) = self.blob_for(account)? else {
             return Err(StoreError::Failed(format!(
-                "No token in {}. Run: jat auth login",
+                "No token in {}. Run: jira auth login",
                 self.path().display()
             )));
         };
@@ -93,7 +93,7 @@ impl CredentialStore for DpapiStore<'_> {
         let token = result.stdout.trim();
         if result.code != Some(0) || token.is_empty() {
             return Err(StoreError::Failed(format!(
-                "Could not decrypt the token (PowerShell exit {}); it only works for the Windows user who ran jat auth login. Run: jat auth login",
+                "Could not decrypt the token (PowerShell exit {}); it only works for the Windows user who ran jira auth login. Run: jira auth login",
                 exit_code(result.code)
             )));
         }

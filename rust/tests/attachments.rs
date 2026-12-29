@@ -5,7 +5,9 @@ use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use jat::ctx::{Ctx, Http, Invocation, Platform, RawResponse, Request, RunResult, Runner};
+use jira::ctx::{
+    Ctx, Http, Invocation, Platform, RawResponse, Request, RunResult, Runner, SendError,
+};
 use serde_json::{Value, json};
 
 const ACCOUNT: &str = "me@example.com";
@@ -29,17 +31,17 @@ impl TempDir {
 
     fn logged_in() -> Self {
         let dir = Self::new();
-        let jat = dir.0.join("jat");
-        fs::create_dir_all(&jat).unwrap();
+        let jira = dir.0.join("jira");
+        fs::create_dir_all(&jira).unwrap();
         let config = json!({
             "site": "acme.atlassian.net",
             "email": ACCOUNT,
             "apiBase": API,
             "store": "file",
         });
-        fs::write(jat.join("config.json"), config.to_string()).unwrap();
+        fs::write(jira.join("config.json"), config.to_string()).unwrap();
         fs::write(
-            jat.join("token.json"),
+            jira.join("token.json"),
             format!("{{\"accounts\":{{\"{ACCOUNT}\":\"secret-token\"}}}}\n"),
         )
         .unwrap();
@@ -92,7 +94,7 @@ fn reply(status: u16, headers: &[(&str, &str)], body: String) -> RawResponse {
 }
 
 impl Http for FakeJira {
-    fn send(&self, request: Request) -> Result<RawResponse, String> {
+    fn send(&self, request: Request) -> Result<RawResponse, SendError> {
         let url = request.url;
         self.urls.borrow_mut().push(url.to_string());
         if url == format!("{API}/rest/api/3/issue/PROJ-1?fields=attachment") {
@@ -141,7 +143,7 @@ fn run(dir: &TempDir, http: &dyn Http, args: &[&str]) -> (i32, String, String) {
         http,
         platform: Platform::Linux,
     };
-    let code = jat::run_with(&args, &mut ctx);
+    let code = jira::run_with(&args, &mut ctx);
     (
         code,
         String::from_utf8(out).unwrap(),
@@ -161,7 +163,11 @@ fn path_text(path: &Path) -> String {
 fn list_prints_one_row_per_attachment() {
     let dir = TempDir::logged_in();
     assert_eq!(
-        run(&dir, &jira(attachments()), &["list", "proj-1"]),
+        run(
+            &dir,
+            &jira(attachments()),
+            &["attachment", "list", "proj-1"]
+        ),
         outcome(
             0,
             "10\t512 B\ttext/plain\tcrash.log\n11\t2.0 KB\timage/png\tscreen.png\n",
@@ -178,7 +184,7 @@ fn list_json_prints_the_attachments_as_json() {
         run(
             &dir,
             &jira(attachments()),
-            &["list", "PROJ-1", "--json", "--filter", "png"]
+            &["attachment", "list", "PROJ-1", "--json", "--filter", "png"]
         ),
         outcome(0, expected, "")
     );
@@ -188,7 +194,11 @@ fn list_json_prints_the_attachments_as_json() {
 fn list_json_prints_an_empty_array() {
     let dir = TempDir::logged_in();
     assert_eq!(
-        run(&dir, &jira(json!([])), &["list", "PROJ-1", "--json"]),
+        run(
+            &dir,
+            &jira(json!([])),
+            &["attachment", "list", "PROJ-1", "--json"]
+        ),
         outcome(0, "[]\n", "")
     );
 }
@@ -197,7 +207,7 @@ fn list_json_prints_an_empty_array() {
 fn list_reports_an_issue_without_attachments() {
     let dir = TempDir::logged_in();
     assert_eq!(
-        run(&dir, &jira(json!([])), &["list", "PROJ-1"]),
+        run(&dir, &jira(json!([])), &["attachment", "list", "PROJ-1"]),
         outcome(0, "PROJ-1 has no attachments.\n", "")
     );
 }
@@ -209,7 +219,7 @@ fn list_reports_when_the_filter_matches_nothing() {
         run(
             &dir,
             &jira(attachments()),
-            &["list", "PROJ-1", "--filter", "mp4"]
+            &["attachment", "list", "PROJ-1", "--filter", "mp4"]
         ),
         outcome(0, "PROJ-1: no matching attachments.\n", "")
     );
@@ -219,19 +229,19 @@ fn list_reports_when_the_filter_matches_nothing() {
 fn list_rejects_an_invalid_issue_key_before_reading_the_config() {
     let dir = TempDir::new();
     assert_eq!(
-        run(&dir, &jira(json!([])), &["list", "not-a-key"]),
-        outcome(1, "", "jat: Invalid Jira key: NOT-A-KEY\n")
+        run(&dir, &jira(json!([])), &["attachment", "list", "not-a-key"]),
+        outcome(1, "", "jira: Invalid Jira key: NOT-A-KEY\n")
     );
 }
 
 #[test]
 fn list_reports_http_errors() {
     let dir = TempDir::logged_in();
-    let (code, out, err) = run(&dir, &jira(json!([])), &["list", "PROJ-2"]);
+    let (code, out, err) = run(&dir, &jira(json!([])), &["attachment", "list", "PROJ-2"]);
     assert_eq!((code, out.as_str()), (1, ""));
     assert_eq!(
         err,
-        format!("jat: GET {API}/rest/api/3/issue/PROJ-2 -> HTTP 404\n")
+        format!("jira: GET {API}/rest/api/3/issue/PROJ-2 -> HTTP 404\n")
     );
 }
 
@@ -248,7 +258,7 @@ fn get_downloads_the_attachments_into_out() {
         run(
             &dir,
             &jira(attachments()),
-            &["get", "PROJ-1", "--out", &path_text(&out_dir)]
+            &["attachment", "get", "PROJ-1", "--out", &path_text(&out_dir)]
         ),
         outcome(0, &expected, "")
     );
@@ -266,6 +276,7 @@ fn get_json_prints_the_download_results_as_json() {
         &dir,
         &jira(attachments()),
         &[
+            "attachment",
             "get",
             "PROJ-1",
             "--out",
@@ -291,7 +302,15 @@ fn get_reports_when_no_attachment_matches() {
         run(
             &dir,
             &jira(attachments()),
-            &["get", "PROJ-1", "--out", &out_dir, "--filter", "mp4"]
+            &[
+                "attachment",
+                "get",
+                "PROJ-1",
+                "--out",
+                &out_dir,
+                "--filter",
+                "mp4"
+            ]
         ),
         outcome(0, "PROJ-1: no matching attachments.\n", "")
     );
@@ -307,6 +326,7 @@ fn get_skips_attachments_above_max_size_and_exits_0() {
             &dir,
             &jira(attachments()),
             &[
+                "attachment",
                 "get",
                 "PROJ-1",
                 "--out",
@@ -334,7 +354,13 @@ fn get_exits_1_when_a_download_fails() {
     let (code, _out, err) = run(
         &dir,
         &jira(listed),
-        &["get", "PROJ-1", "--out", &path_text(&dir.out())],
+        &[
+            "attachment",
+            "get",
+            "PROJ-1",
+            "--out",
+            &path_text(&dir.out()),
+        ],
     );
     assert_eq!(code, 1);
     assert_eq!(
@@ -346,7 +372,11 @@ fn get_exits_1_when_a_download_fails() {
 #[test]
 fn get_defaults_to_an_absolute_directory_named_after_the_key() {
     let dir = TempDir::logged_in();
-    let out = run(&dir, &jira(json!([])), &["get", "proj-1", "--json"]);
+    let out = run(
+        &dir,
+        &jira(json!([])),
+        &["attachment", "get", "proj-1", "--json"],
+    );
     assert_eq!(out, outcome(0, "[]\n", ""));
     let cwd = std::env::current_dir().unwrap();
     assert!(!cwd.join("PROJ-1").exists());
@@ -356,8 +386,8 @@ fn get_defaults_to_an_absolute_directory_named_after_the_key() {
 fn get_rejects_an_invalid_issue_key_before_reading_the_config() {
     let dir = TempDir::new();
     assert_eq!(
-        run(&dir, &jira(json!([])), &["get", "bad"]),
-        outcome(1, "", "jat: Invalid Jira key: BAD\n")
+        run(&dir, &jira(json!([])), &["attachment", "get", "bad"]),
+        outcome(1, "", "jira: Invalid Jira key: BAD\n")
     );
 }
 
@@ -367,8 +397,12 @@ fn get_rejects_a_bad_max_size_before_reading_the_config() {
     for max_size in ["0", "-1", "abc", "", "Infinity", "NaN"] {
         let flag = format!("--max-size={max_size}");
         assert_eq!(
-            run(&dir, &jira(json!([])), &["get", "PROJ-1", &flag]),
-            outcome(1, "", "jat: --max-size must be a positive number of MB\n"),
+            run(
+                &dir,
+                &jira(json!([])),
+                &["attachment", "get", "PROJ-1", &flag]
+            ),
+            outcome(1, "", "jira: --max-size must be a positive number of MB\n"),
             "{max_size}"
         );
     }
@@ -384,7 +418,7 @@ fn get_reads_max_size_like_javascript_number() {
             run(
                 &dir,
                 &jira(json!([])),
-                &["get", "PROJ-1", "--out", &out_dir, &flag]
+                &["attachment", "get", "PROJ-1", "--out", &out_dir, &flag]
             ),
             outcome(0, "PROJ-1: no matching attachments.\n", ""),
             "{max_size}"
@@ -397,11 +431,11 @@ fn list_and_get_need_a_login() {
     let dir = TempDir::new();
     for command in ["list", "get"] {
         assert_eq!(
-            run(&dir, &jira(json!([])), &[command, "PROJ-1"]),
+            run(&dir, &jira(json!([])), &["attachment", command, "PROJ-1"]),
             outcome(
                 1,
                 "",
-                "jat: Not logged in. Run: jat auth login --site <name>.atlassian.net --email <email>\n"
+                "jira: Not logged in. Run: jira auth login --site <name>.atlassian.net --email <email>\n"
             )
         );
     }
@@ -434,7 +468,7 @@ fn upload_replying(status: u16, error_body: Option<&'static str>) -> FakeUpload 
 }
 
 impl Http for FakeUpload {
-    fn send(&self, request: Request) -> Result<RawResponse, String> {
+    fn send(&self, request: Request) -> Result<RawResponse, SendError> {
         let mut body = String::new();
         if let Some(mut sent) = request.body {
             sent.reader.read_to_string(&mut body).unwrap();
@@ -468,7 +502,7 @@ fn upload_files(dir: &TempDir) -> [String; 2] {
 }
 
 fn upload_args<'a>(key: &'a str, files: &'a [String], extra: &[&'a str]) -> Vec<&'a str> {
-    let mut args = vec!["upload", key];
+    let mut args = vec!["attachment", "upload", key];
     args.extend(files.iter().map(String::as_str));
     args.extend(extra);
     args
@@ -529,8 +563,12 @@ fn upload_checks_every_path_before_sending_anything() {
     let missing = path_text(&dir.0.join("missing.log"));
     let http = upload_replying(200, None);
     assert_eq!(
-        run(&dir, &http, &["upload", "PROJ-1", &good, &missing]),
-        outcome(1, "", &format!("jat: File not found: {missing}\n"))
+        run(
+            &dir,
+            &http,
+            &["attachment", "upload", "PROJ-1", &good, &missing]
+        ),
+        outcome(1, "", &format!("jira: File not found: {missing}\n"))
     );
     assert!(http.requests.borrow().is_empty());
 }
@@ -545,7 +583,7 @@ fn upload_explains_a_403_from_jira() {
         &upload_args("PROJ-1", &files, &[]),
     );
     assert_eq!((code, out.as_str()), (1, ""));
-    assert!(err.starts_with("jat: Upload failed: no permission to attach files to PROJ-1. "));
+    assert!(err.starts_with("jira: Upload failed: no permission to attach files to PROJ-1. "));
     assert!(err.ends_with("HTTP 403)\n"));
 }
 
@@ -560,7 +598,7 @@ fn upload_explains_a_gateway_401_caused_by_a_read_only_token() {
     let (code, _, err) = run(&dir, &http, &upload_args("PROJ-1", &files, &[]));
     assert_eq!(code, 1);
     assert!(err.starts_with(
-        "jat: Upload failed: the API token lacks the write:jira-work scope needed to attach files to PROJ-1."
+        "jira: Upload failed: the API token lacks the write:jira-work scope needed to attach files to PROJ-1."
     ));
     assert!(err.ends_with("HTTP 401: Unauthorized; scope does not match)\n"));
 }
@@ -570,12 +608,12 @@ fn upload_needs_files_and_a_valid_key() {
     let dir = TempDir::logged_in();
     let http = upload_replying(200, None);
     assert_eq!(
-        run(&dir, &http, &["upload", "PROJ-1"]),
-        outcome(1, "", "jat: No files to upload\n")
+        run(&dir, &http, &["attachment", "upload", "PROJ-1"]),
+        outcome(1, "", "jira: No files to upload\n")
     );
     assert_eq!(
-        run(&dir, &http, &["upload", "nope", "a.log"]),
-        outcome(1, "", "jat: Invalid Jira key: NOPE\n")
+        run(&dir, &http, &["attachment", "upload", "nope", "a.log"]),
+        outcome(1, "", "jira: Invalid Jira key: NOPE\n")
     );
     assert!(http.requests.borrow().is_empty());
 }
@@ -588,21 +626,41 @@ fn upload_checks_files_before_the_login() {
         run(
             &dir,
             &upload_replying(200, None),
-            &["upload", "PROJ-1", &missing]
+            &["attachment", "upload", "PROJ-1", &missing]
         ),
-        outcome(1, "", &format!("jat: File not found: {missing}\n"))
+        outcome(1, "", &format!("jira: File not found: {missing}\n"))
     );
     let [good, _] = upload_files(&dir);
     assert_eq!(
         run(
             &dir,
             &upload_replying(200, None),
-            &["upload", "PROJ-1", &good]
+            &["attachment", "upload", "PROJ-1", &good]
         ),
         outcome(
             1,
             "",
-            "jat: Not logged in. Run: jat auth login --site <name>.atlassian.net --email <email>\n"
+            "jira: Not logged in. Run: jira auth login --site <name>.atlassian.net --email <email>\n"
         )
+    );
+}
+
+#[test]
+fn upload_dry_run_lists_the_files_without_a_login_or_a_request() {
+    let dir = TempDir::new();
+    let files = upload_files(&dir);
+    let http = upload_replying(200, None);
+    let size = |path: &String| fs::metadata(path).unwrap().len();
+    let name = |path: &String| path_text(Path::new(Path::new(path).file_name().unwrap()));
+    let expected = format!(
+        "POST /rest/api/3/issue/PROJ-1/attachments\nfile: {} ({} bytes)\nfile: {} ({} bytes)\n",
+        name(&files[0]),
+        size(&files[0]),
+        name(&files[1]),
+        size(&files[1]),
+    );
+    assert_eq!(
+        run(&dir, &http, &upload_args("proj-1", &files, &["--dry-run"])),
+        outcome(0, &expected, "")
     );
 }

@@ -2,7 +2,7 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-use crate::jira_client::RequestError;
+use crate::api::error::RequestError;
 
 pub const MAX_FILES_PER_REQUEST: usize = 60;
 
@@ -89,10 +89,10 @@ fn upload_error_cause(status: u16, key: &str, detail: Option<&str>) -> Option<St
     Some(match status {
         401 if detail.is_some_and(|detail| detail.to_lowercase().contains("scope")) => format!(
             "the API token lacks the write:jira-work scope needed to attach files to {key}. \
-             Create a token with it and run jat auth login."
+             Create a token with it and run jira auth login."
         ),
         401 => "the API token was rejected (expired, revoked, or missing write:jira-work). \
-                Create a new token and run jat auth login."
+                Create a new token and run jira auth login."
             .to_string(),
         403 => format!(
             "no permission to attach files to {key}. The account needs the Browse Projects and \

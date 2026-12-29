@@ -1,5 +1,5 @@
-use jat::commands::shared::printable;
-use jat::safe_name::safe_file_name;
+use jira::commands::shared::printable;
+use jira::safe_name::safe_file_name;
 
 #[test]
 fn keeps_a_normal_file_name() {

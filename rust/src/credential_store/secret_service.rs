@@ -1,12 +1,11 @@
 use std::io;
 
 use super::account::assert_safe;
-use super::{CredentialStore, StoreError, exit_code};
+use super::{CredentialStore, SERVICE, StoreError, exit_code};
 use crate::ctx::{Invocation, RunResult, Runner};
 
 const SECRET_TOOL: &str = "secret-tool";
-const SERVICE: &str = "jat-jira-token";
-const LABEL: &str = "jat Jira API token";
+const LABEL: &str = "Jira API token";
 const UNLOCK_PROMPT_TIMEOUT_MS: u64 = 120_000;
 
 /// `NO_KEYRING` in `src/credential-store/secret-service.ts`, matched case-insensitively.
@@ -25,14 +24,18 @@ fn no_keyring(stderr: &str) -> bool {
     NO_KEYRING.iter().any(|pattern| stderr.contains(pattern))
 }
 
-/// `src/credential-store/secret-service.ts`: the Linux keyring through `secret-tool`.
 pub struct SecretServiceStore<'a> {
     runner: &'a dyn Runner,
+    service: &'static str,
 }
 
 impl<'a> SecretServiceStore<'a> {
     pub fn new(runner: &'a dyn Runner) -> Self {
-        Self { runner }
+        Self::for_service(runner, SERVICE)
+    }
+
+    pub fn for_service(runner: &'a dyn Runner, service: &'static str) -> Self {
+        Self { runner, service }
     }
 
     fn secret_tool(
@@ -61,7 +64,7 @@ impl<'a> SecretServiceStore<'a> {
     fn lookup(&self, account: &str) -> Result<String, StoreError> {
         assert_safe("account", account)?;
         let result = self.secret_tool(
-            &["lookup", "service", SERVICE, "account", account],
+            &["lookup", "service", self.service, "account", account],
             None,
             Some(UNLOCK_PROMPT_TIMEOUT_MS),
         )?;
@@ -90,7 +93,7 @@ impl CredentialStore for SecretServiceStore<'_> {
         let token = self.lookup(account)?;
         if token.is_empty() {
             return Err(StoreError::Failed(
-                "No token in the Secret Service keyring, or the keyring is locked or not running. Run: jat auth login".to_string(),
+                "No token in the Secret Service keyring, or the keyring is locked or not running. Run: jira auth login".to_string(),
             ));
         }
         Ok(token)
@@ -105,7 +108,7 @@ impl CredentialStore for SecretServiceStore<'_> {
         assert_safe("token", token)?;
         let label = format!("--label={LABEL}");
         let result = self.secret_tool(
-            &["store", &label, "service", SERVICE, "account", account],
+            &["store", &label, "service", self.service, "account", account],
             Some(token),
             Some(UNLOCK_PROMPT_TIMEOUT_MS),
         )?;
@@ -133,7 +136,7 @@ impl CredentialStore for SecretServiceStore<'_> {
             return Ok(false);
         }
         let result = self.secret_tool(
-            &["clear", "service", SERVICE, "account", account],
+            &["clear", "service", self.service, "account", account],
             None,
             None,
         )?;

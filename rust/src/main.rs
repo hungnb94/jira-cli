@@ -8,7 +8,7 @@ fn main() {
         .collect();
     let mut out = io::stdout().lock();
     let mut err = io::stderr().lock();
-    let code = jat::run(&args, &mut out, &mut err);
+    let code = jira::run(&args, &mut out, &mut err);
     // process::exit skips destructors, so buffered output must be flushed first.
     let _ = out.flush();
     let _ = err.flush();

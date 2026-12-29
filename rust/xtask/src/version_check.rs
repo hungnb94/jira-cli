@@ -583,13 +583,13 @@ mod tests {
 
     #[test]
     fn cargo_version_reads_the_package_table_only() {
-        let toml = "[package]\nname = \"jat\"\nversion = \"0.5.4\"\n\n[dependencies]\nfoo = { version = \"1.0.0\" }\n";
+        let toml = "[package]\nname = \"jira\"\nversion = \"0.5.4\"\n\n[dependencies]\nfoo = { version = \"1.0.0\" }\n";
         assert_eq!(cargo_package_version(toml).as_deref(), Some("0.5.4"));
     }
 
     #[test]
     fn cargo_version_ignores_versions_in_other_tables_before_package() {
-        let toml = "[workspace.package]\nversion = \"9.9.9\"\n\n[package]\r\nname = \"jat\"\r\nversion = \"1.2.3\"\r\n";
+        let toml = "[workspace.package]\nversion = \"9.9.9\"\n\n[package]\r\nname = \"jira\"\r\nversion = \"1.2.3\"\r\n";
         assert_eq!(cargo_package_version(toml).as_deref(), Some("1.2.3"));
     }
 

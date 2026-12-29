@@ -5,12 +5,12 @@
 use std::io::Write as _;
 use std::process::{Command, Stdio};
 
-use jat::credential_store::CredentialStore;
-use jat::credential_store::keychain::KeychainStore;
-use jat::ctx::ProcessRunner;
+use jira::credential_store::CredentialStore;
+use jira::credential_store::keychain::KeychainStore;
+use jira::ctx::ProcessRunner;
 
 const SECURITY: &str = "/usr/bin/security";
-const SERVICE: &str = "jat-jira-token";
+const SERVICE: &str = "jira-api-token";
 
 /// Deletes the test item even when an assertion fails.
 struct SmokeAccount(String);

@@ -16,6 +16,8 @@ use file::FileStore;
 use keychain::KeychainStore;
 use secret_service::SecretServiceStore;
 
+pub(crate) const SERVICE: &str = "jira-api-token";
+
 /// The store a config written before stores were configurable used.
 pub const LEGACY_STORE: &str = "keychain";
 
@@ -64,15 +66,24 @@ pub type BoxedStore<'a> = Box<dyn CredentialStore + 'a>;
 
 pub struct StoreDeps<'a> {
     pub runner: &'a dyn Runner,
-    /// Token files live in the per-user config directory, never next to `JAT_CONFIG`.
+    /// Token files live in the per-user config directory, never next to `JIRA_CONFIG`.
     pub dir: PathBuf,
     pub system_root: Option<String>,
 }
 
 pub fn by_id<'a>(id: &str, deps: &StoreDeps<'a>) -> Result<BoxedStore<'a>, String> {
+    by_id_for_service(SERVICE, id, deps)
+}
+
+/// `service` names the keyring entry; the file stores are told apart by `deps.dir` instead.
+pub fn by_id_for_service<'a>(
+    service: &'static str,
+    id: &str,
+    deps: &StoreDeps<'a>,
+) -> Result<BoxedStore<'a>, String> {
     let store: BoxedStore<'a> = match id {
-        "keychain" => Box::new(KeychainStore::new(deps.runner)),
-        "secret-service" => Box::new(SecretServiceStore::new(deps.runner)),
+        "keychain" => Box::new(KeychainStore::for_service(deps.runner, service)),
+        "secret-service" => Box::new(SecretServiceStore::for_service(deps.runner, service)),
         "file" => Box::new(FileStore::new(&deps.dir)),
         "dpapi" => Box::new(DpapiStore::new(
             deps.runner,

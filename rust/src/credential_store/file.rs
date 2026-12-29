@@ -37,7 +37,7 @@ impl CredentialStore for FileStore {
     fn read(&self, account: &str) -> Result<String, StoreError> {
         self.token_for(account)?.ok_or_else(|| {
             StoreError::Failed(format!(
-                "No token in {}. Run: jat auth login",
+                "No token in {}. Run: jira auth login",
                 self.file.path().display()
             ))
         })

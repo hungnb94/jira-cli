@@ -30,11 +30,15 @@ fn is_archive(name: &str) -> bool {
 
 pub fn asset_name(target: &str) -> String {
     let extension = if is_windows(target) { "zip" } else { "tar.gz" };
-    format!("jat-{target}.{extension}")
+    format!("jira-{target}.{extension}")
 }
 
 pub fn binary_name(target: &str) -> &'static str {
-    if is_windows(target) { "jat.exe" } else { "jat" }
+    if is_windows(target) {
+        "jira.exe"
+    } else {
+        "jira"
+    }
 }
 
 pub fn sums_file(entries: &[(String, String)]) -> String {
@@ -282,22 +286,22 @@ mod tests {
     fn asset_name_uses_tar_gz_for_unix_and_zip_for_windows() {
         assert_eq!(
             asset_name("x86_64-unknown-linux-musl"),
-            "jat-x86_64-unknown-linux-musl.tar.gz"
+            "jira-x86_64-unknown-linux-musl.tar.gz"
         );
         assert_eq!(
             asset_name("aarch64-apple-darwin"),
-            "jat-aarch64-apple-darwin.tar.gz"
+            "jira-aarch64-apple-darwin.tar.gz"
         );
         assert_eq!(
             asset_name("x86_64-pc-windows-msvc"),
-            "jat-x86_64-pc-windows-msvc.zip"
+            "jira-x86_64-pc-windows-msvc.zip"
         );
     }
 
     #[test]
     fn binary_name_adds_exe_only_on_windows() {
-        assert_eq!(binary_name("x86_64-pc-windows-msvc"), "jat.exe");
-        assert_eq!(binary_name("aarch64-unknown-linux-musl"), "jat");
+        assert_eq!(binary_name("x86_64-pc-windows-msvc"), "jira.exe");
+        assert_eq!(binary_name("aarch64-unknown-linux-musl"), "jira");
     }
 
     #[test]
@@ -310,13 +314,13 @@ mod tests {
     }
 
     #[test]
-    fn pack_writes_a_tar_gz_holding_only_an_executable_jat_at_the_root() {
+    fn pack_writes_a_tar_gz_holding_only_an_executable_jira_at_the_root() {
         let dir = temp_dir("tar");
-        let bin = dir.join("built-jat");
-        fs::write(&bin, "#!/bin/sh\necho jat 0.0.0\n").unwrap();
+        let bin = dir.join("built-jira");
+        fs::write(&bin, "#!/bin/sh\necho jira 0.0.0\n").unwrap();
         let out = dir.join("out");
         let path = pack("aarch64-apple-darwin", &bin, &out).unwrap();
-        assert_eq!(path, out.join("jat-aarch64-apple-darwin.tar.gz"));
+        assert_eq!(path, out.join("jira-aarch64-apple-darwin.tar.gz"));
 
         let decoder = flate2::read::GzDecoder::new(fs::File::open(&path).unwrap());
         let mut archive = tar::Archive::new(decoder);
@@ -334,26 +338,26 @@ mod tests {
         assert_eq!(
             seen,
             [(
-                "jat".to_string(),
+                "jira".to_string(),
                 0o755,
-                "#!/bin/sh\necho jat 0.0.0\n".to_string()
+                "#!/bin/sh\necho jira 0.0.0\n".to_string()
             )]
         );
     }
 
     #[test]
-    fn pack_writes_a_zip_holding_only_jat_exe_at_the_root() {
+    fn pack_writes_a_zip_holding_only_jira_exe_at_the_root() {
         let dir = temp_dir("zip");
-        let bin = dir.join("jat.exe");
+        let bin = dir.join("jira.exe");
         fs::write(&bin, "MZ binary").unwrap();
         let out = dir.join("out");
         let path = pack("x86_64-pc-windows-msvc", &bin, &out).unwrap();
-        assert_eq!(path, out.join("jat-x86_64-pc-windows-msvc.zip"));
+        assert_eq!(path, out.join("jira-x86_64-pc-windows-msvc.zip"));
 
         let mut archive = zip::ZipArchive::new(fs::File::open(&path).unwrap()).unwrap();
         assert_eq!(archive.len(), 1);
         let mut entry = archive.by_index(0).unwrap();
-        assert_eq!(entry.name().unwrap(), "jat.exe");
+        assert_eq!(entry.name().unwrap(), "jira.exe");
         let mut content = String::new();
         entry.read_to_string(&mut content).unwrap();
         assert_eq!(content, "MZ binary");
@@ -368,8 +372,8 @@ mod tests {
     #[test]
     fn sums_writes_a_sorted_sha256sums_that_verifies() {
         let dir = temp_dir("sums");
-        fs::write(dir.join("jat-b.zip"), "b").unwrap();
-        fs::write(dir.join("jat-a.tar.gz"), "a").unwrap();
+        fs::write(dir.join("jira-b.zip"), "b").unwrap();
+        fs::write(dir.join("jira-a.tar.gz"), "a").unwrap();
         fs::write(dir.join("notes.txt"), "ignored").unwrap();
         let path = sums(&dir).unwrap();
         let text = fs::read_to_string(path).unwrap();
@@ -377,8 +381,8 @@ mod tests {
         assert_eq!(
             lines,
             [
-                "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb  jat-a.tar.gz",
-                "3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d  jat-b.zip",
+                "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb  jira-a.tar.gz",
+                "3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d  jira-b.zip",
             ]
         );
         assert!(verify_sums(&dir).is_ok());
@@ -387,13 +391,13 @@ mod tests {
     #[test]
     fn verify_sums_rejects_a_changed_archive() {
         let dir = temp_dir("tamper");
-        fs::write(dir.join("jat-a.tar.gz"), "a").unwrap();
+        fs::write(dir.join("jira-a.tar.gz"), "a").unwrap();
         sums(&dir).unwrap();
-        fs::write(dir.join("jat-a.tar.gz"), "changed").unwrap();
+        fs::write(dir.join("jira-a.tar.gz"), "changed").unwrap();
         assert!(
             verify_sums(&dir)
                 .unwrap_err()
-                .contains("check failed for jat-a.tar.gz")
+                .contains("check failed for jira-a.tar.gz")
         );
     }
 
@@ -436,11 +440,11 @@ mod tests {
     fn missing_assets_lists_a_missing_archive_and_sha256sums() {
         let have: Vec<String> = release_asset_names()
             .into_iter()
-            .filter(|name| name != "jat-aarch64-apple-darwin.tar.gz" && name != "SHA256SUMS")
+            .filter(|name| name != "jira-aarch64-apple-darwin.tar.gz" && name != "SHA256SUMS")
             .collect();
         assert_eq!(
             missing_assets(&have),
-            ["jat-aarch64-apple-darwin.tar.gz", "SHA256SUMS"]
+            ["jira-aarch64-apple-darwin.tar.gz", "SHA256SUMS"]
         );
     }
 

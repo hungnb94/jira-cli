@@ -1,20 +1,23 @@
 use super::account::assert_safe;
-use super::{CredentialStore, StoreError, exit_code, run_tool};
+use super::{CredentialStore, SERVICE, StoreError, exit_code, run_tool};
 use crate::ctx::{Invocation, RunResult, Runner};
 
 const SECURITY: &str = "/usr/bin/security";
-const SERVICE: &str = "jat-jira-token";
 const ITEM_NOT_FOUND: i32 = 44;
 const USER_PROMPT_TIMEOUT_MS: u64 = 120_000;
 
-/// `src/credential-store/keychain.ts`: the same `security` calls, so either build reads the other's item.
 pub struct KeychainStore<'a> {
     runner: &'a dyn Runner,
+    service: &'static str,
 }
 
 impl<'a> KeychainStore<'a> {
     pub fn new(runner: &'a dyn Runner) -> Self {
-        Self { runner }
+        Self::for_service(runner, SERVICE)
+    }
+
+    pub fn for_service(runner: &'a dyn Runner, service: &'static str) -> Self {
+        Self { runner, service }
     }
 
     fn security(
@@ -51,14 +54,21 @@ impl CredentialStore for KeychainStore<'_> {
     fn read(&self, account: &str) -> Result<String, StoreError> {
         assert_safe("account", account)?;
         let result = self.security(
-            &["find-generic-password", "-s", SERVICE, "-a", account, "-w"],
+            &[
+                "find-generic-password",
+                "-s",
+                self.service,
+                "-a",
+                account,
+                "-w",
+            ],
             None,
             Some(USER_PROMPT_TIMEOUT_MS),
         )?;
         match result.code {
             Some(0) => Ok(result.stdout.trim().to_string()),
             Some(ITEM_NOT_FOUND) => Err(StoreError::Failed(
-                "No token in Keychain. Run: jat auth login".to_string(),
+                "No token in Keychain. Run: jira auth login".to_string(),
             )),
             _ => Err(StoreError::Failed(
                 "Could not read the token from Keychain (denied or timed out)".to_string(),
@@ -69,7 +79,7 @@ impl CredentialStore for KeychainStore<'_> {
     fn has(&self, account: &str) -> Result<bool, StoreError> {
         assert_safe("account", account)?;
         let result = self.security(
-            &["find-generic-password", "-s", SERVICE, "-a", account],
+            &["find-generic-password", "-s", self.service, "-a", account],
             None,
             None,
         )?;
@@ -85,7 +95,8 @@ impl CredentialStore for KeychainStore<'_> {
         self.delete(account)?;
         let trust = if prompt_on_read { " -T \"\"" } else { "" };
         let command = format!(
-            "add-generic-password -s \"{SERVICE}\" -a \"{account}\"{trust} -w \"{token}\"\n"
+            "add-generic-password -s \"{}\" -a \"{account}\"{trust} -w \"{token}\"\n",
+            self.service
         );
         let result = self.security(&["-i"], Some(command), None)?;
         if result.code != Some(0) {
@@ -105,7 +116,7 @@ impl CredentialStore for KeychainStore<'_> {
     fn delete(&self, account: &str) -> Result<bool, StoreError> {
         assert_safe("account", account)?;
         let result = self.security(
-            &["delete-generic-password", "-s", SERVICE, "-a", account],
+            &["delete-generic-password", "-s", self.service, "-a", account],
             None,
             None,
         )?;

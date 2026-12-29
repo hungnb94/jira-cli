@@ -1,4 +1,4 @@
-use jat::format::{format_size, js_number};
+use jira::format::{format_size, js_number};
 
 #[test]
 fn format_size_shows_sizes_under_1_kb_in_bytes() {

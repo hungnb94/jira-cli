@@ -1,23 +1,24 @@
 use std::path::PathBuf;
 
-use super::shared::{Session, fail, printable, session};
+use super::shared::{not_logged_in, printable, session};
+use crate::api::attachments::{Attachment, AttachmentClient};
+use crate::api::keys::check_issue_key;
 use crate::args::ParsedArgs;
+use crate::cli_error::CliError;
 use crate::ctx::Ctx;
 use crate::download::{
     DownloadOptions, DownloadResult, DownloadStatus, download_attachments, select_attachments,
 };
 use crate::format::{format_size, js_number};
-use crate::jira_client::{Attachment, JiraClient, check_issue_key};
-use crate::upload::{explain_upload_error, open_upload_files};
+use crate::render::{self, json_text};
+use crate::upload::{UploadFile, explain_upload_error, open_upload_files};
 
 const DEFAULT_MAX_MB: f64 = 200.0;
-const NOT_LOGGED_IN: &str =
-    "Not logged in. Run: jat auth login --site <name>.atlassian.net --email <email>";
 
 fn issue_key(args: &ParsedArgs) -> Result<String, String> {
     let key = args
-        .positionals
-        .get(1)
+        .operands()
+        .first()
         .map(|key| key.to_uppercase())
         .unwrap_or_default();
     check_issue_key(&key)?;
@@ -25,19 +26,14 @@ fn issue_key(args: &ParsedArgs) -> Result<String, String> {
 }
 
 fn with_client<T>(
-    ctx: &Ctx,
-    work: impl FnOnce(&JiraClient) -> Result<T, String>,
+    ctx: &mut Ctx,
+    work: impl FnOnce(&AttachmentClient) -> Result<T, String>,
 ) -> Result<T, String> {
-    let Session { config, store } = session(ctx)?.ok_or(NOT_LOGGED_IN)?;
-    let token = store
-        .read(&config.email)
-        .map_err(|error| error.to_string())?;
-    let client = JiraClient::new(ctx.http, &config.api_base, &config.email, &token)?;
+    let session = session(ctx)?.ok_or_else(not_logged_in)?;
+    let token = session.token()?;
+    let config = &session.config;
+    let client = AttachmentClient::new(ctx.http, &config.api_base, &config.email, &token)?;
     work(&client)
-}
-
-fn to_json<T: serde::Serialize>(value: &T) -> String {
-    serde_json::to_string_pretty(value).unwrap_or_default()
 }
 
 fn attachment_row(a: &Attachment) -> String {
@@ -50,22 +46,21 @@ fn attachment_row(a: &Attachment) -> String {
     )
 }
 
-pub fn list(args: &ParsedArgs, ctx: &mut Ctx) -> i32 {
-    match try_list(args, ctx) {
-        Ok(()) => 0,
-        Err(message) => fail(ctx, &message),
+fn print_rows(ctx: &mut Ctx, attachments: &[Attachment]) {
+    for attachment in attachments {
+        let _ = writeln!(ctx.out, "{}", attachment_row(attachment));
     }
 }
 
-fn try_list(args: &ParsedArgs, ctx: &mut Ctx) -> Result<(), String> {
+pub fn list(args: &ParsedArgs, ctx: &mut Ctx) -> Result<i32, CliError> {
     let key = issue_key(args)?;
-    let filter = args.values.filter.as_deref();
+    let filter = args.value("filter");
     let attachments = with_client(ctx, |client| {
         Ok(select_attachments(client.list_attachments(&key)?, filter))
     })?;
-    if args.values.json {
-        let _ = writeln!(ctx.out, "{}", to_json(&attachments));
-        return Ok(());
+    if args.has("json") {
+        let _ = writeln!(ctx.out, "{}", json_text(&attachments));
+        return Ok(0);
     }
     if attachments.is_empty() {
         let _ = match filter.filter(|filter| !filter.is_empty()) {
@@ -73,64 +68,56 @@ fn try_list(args: &ParsedArgs, ctx: &mut Ctx) -> Result<(), String> {
             None => writeln!(ctx.out, "{key} has no attachments."),
         };
     }
-    for attachment in &attachments {
-        let _ = writeln!(ctx.out, "{}", attachment_row(attachment));
-    }
-    Ok(())
+    print_rows(ctx, &attachments);
+    Ok(0)
 }
 
-pub fn upload(args: &ParsedArgs, ctx: &mut Ctx) -> i32 {
-    match try_upload(args, ctx) {
-        Ok(()) => 0,
-        Err(message) => fail(ctx, &message),
+/// The upload is multipart, so a dry run lists the files instead of a JSON body.
+fn print_upload(ctx: &mut Ctx, key: &str, files: &[UploadFile]) {
+    render::line(ctx, &format!("POST /rest/api/3/issue/{key}/attachments"));
+    for file in files {
+        render::line(ctx, &format!("file: {} ({} bytes)", file.name, file.size));
     }
 }
 
-fn try_upload(args: &ParsedArgs, ctx: &mut Ctx) -> Result<(), String> {
+pub fn upload(args: &ParsedArgs, ctx: &mut Ctx) -> Result<i32, CliError> {
     let key = issue_key(args)?;
-    let files = open_upload_files(args.positionals.get(2..).unwrap_or_default())?;
+    let files = open_upload_files(args.operands().get(1..).unwrap_or_default())?;
+    if args.has("dry-run") {
+        print_upload(ctx, &key, &files);
+        return Ok(0);
+    }
     let created = with_client(ctx, |client| {
         client
             .upload_attachments(&key, &files)
             .map_err(|error| explain_upload_error(error, &key))
     })?;
-    if args.values.json {
-        let _ = writeln!(ctx.out, "{}", to_json(&created));
-        return Ok(());
+    if args.has("json") {
+        let _ = writeln!(ctx.out, "{}", json_text(&created));
+        return Ok(0);
     }
-    for attachment in &created {
-        let _ = writeln!(ctx.out, "{}", attachment_row(attachment));
-    }
-    Ok(())
+    print_rows(ctx, &created);
+    Ok(0)
 }
 
-pub fn get(args: &ParsedArgs, ctx: &mut Ctx) -> i32 {
-    match try_get(args, ctx) {
-        Ok(code) => code,
-        Err(message) => fail(ctx, &message),
-    }
-}
-
-fn try_get(args: &ParsedArgs, ctx: &mut Ctx) -> Result<i32, String> {
+pub fn get(args: &ParsedArgs, ctx: &mut Ctx) -> Result<i32, CliError> {
     let key = issue_key(args)?;
-    let max_mb = args
-        .values
-        .max_size
-        .as_deref()
-        .map_or(DEFAULT_MAX_MB, js_number);
+    let max_mb = args.value("max-size").map_or(DEFAULT_MAX_MB, js_number);
     if !max_mb.is_finite() || max_mb <= 0.0 {
-        return Err("--max-size must be a positive number of MB".to_string());
+        return Err(CliError::Failed(
+            "--max-size must be a positive number of MB".to_string(),
+        ));
     }
-    let out_dir = std::path::absolute(PathBuf::from(args.values.out.as_deref().unwrap_or(&key)))
+    let out_dir = std::path::absolute(PathBuf::from(args.value("out").unwrap_or(&key)))
         .map_err(|error| error.to_string())?;
     let options = DownloadOptions {
         out_dir: &out_dir,
-        filter: args.values.filter.as_deref(),
+        filter: args.value("filter"),
         max_bytes: (max_mb * 1024.0 * 1024.0).floor(),
     };
     let results = with_client(ctx, |client| download_attachments(client, &key, &options))?;
-    if args.values.json {
-        let _ = writeln!(ctx.out, "{}", to_json(&results));
+    if args.has("json") {
+        let _ = writeln!(ctx.out, "{}", json_text(&results));
     } else {
         print_results(ctx, &key, &results);
     }

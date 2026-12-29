@@ -59,10 +59,10 @@ fn publish_assets_runs_after_a_failed_build_leg() {
 }
 
 #[test]
-fn release_download_happens_only_after_finding_jat_assets_there() {
+fn release_download_happens_only_after_finding_jira_assets_there() {
     let text = workflow("release-assets.yml");
     let publish = job(&text, "publish-assets");
-    let guard = publish.find("grep -q '^jat-'").expect("guard missing");
+    let guard = publish.find("grep -q '^jira-'").expect("guard missing");
     let download = publish
         .find("gh release download")
         .expect("download missing");
@@ -160,6 +160,19 @@ fn no_workflow_uses_node_or_npm() {
             assert!(!text.contains(forbidden), "{name} contains {forbidden}");
         }
     }
+}
+
+#[test]
+fn ci_installs_the_latest_release_only_when_it_has_jira_assets() {
+    let text = workflow("ci.yml");
+    let rust = job(&text, "rust");
+    let lint = rust.find("shellcheck -s sh install.sh");
+    let install = rust.find("uses: ./.github/actions/check-install");
+    assert!(lint.expect("lint missing") < install.expect("install check missing"));
+    let action = workflow("../actions/check-install/action.yml");
+    assert!(action.contains(r#"any(startswith("jira-"))"#));
+    let condition = "if: steps.release.outputs.has_jira == 'true'";
+    assert_eq!(action.matches(condition).count(), 2);
 }
 
 #[test]

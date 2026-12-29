@@ -4,8 +4,8 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
+use crate::api::attachments::{Attachment, AttachmentClient};
 use crate::format::{js_number, js_to_string};
-use crate::jira_client::{Attachment, JiraClient};
 use crate::safe_name::safe_file_name;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -44,13 +44,13 @@ pub trait AttachmentSource {
     fn open_attachment(&self, id: &str) -> Result<Box<dyn Read>, String>;
 }
 
-impl AttachmentSource for JiraClient<'_> {
+impl AttachmentSource for AttachmentClient<'_> {
     fn list_attachments(&self, key: &str) -> Result<Vec<Attachment>, String> {
-        JiraClient::list_attachments(self, key)
+        AttachmentClient::list_attachments(self, key)
     }
 
     fn open_attachment(&self, id: &str) -> Result<Box<dyn Read>, String> {
-        JiraClient::open_attachment(self, id)
+        AttachmentClient::open_attachment(self, id)
     }
 }
 
