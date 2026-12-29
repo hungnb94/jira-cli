@@ -161,3 +161,40 @@ fn no_workflow_uses_node_or_npm() {
         }
     }
 }
+
+#[test]
+fn ci_asks_for_one_macos_runner_per_run() {
+    assert_eq!(workflow("ci.yml").matches("macos-").count(), 1);
+}
+
+#[test]
+fn ci_result_fails_unless_every_platform_passed() {
+    let text = workflow("ci.yml");
+    let result = job(&text, "result");
+    assert!(result.contains("name: CI result\n"));
+    assert!(result.contains("if: always()"));
+    assert!(result.contains("needs: rust\n"));
+    assert!(result.contains(r#"test "${{ needs.rust.result }}" = success"#));
+}
+
+#[test]
+fn ci_builds_the_release_binary_only_after_a_merge() {
+    let text = workflow("ci.yml");
+    let step = text
+        .split("- name: Build the release binary\n")
+        .nth(1)
+        .unwrap();
+    assert!(
+        step.trim_start()
+            .starts_with("if: github.event_name == 'push'\n")
+    );
+}
+
+#[test]
+fn only_ci_restores_a_build_cache() {
+    assert!(workflow("ci.yml").contains("Swatinem/rust-cache@"));
+    for name in ["release.yml", "release-assets.yml"] {
+        let text = workflow(name);
+        assert!(!text.contains("cache@"), "{name} restores a cache");
+    }
+}
