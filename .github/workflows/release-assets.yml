@@ -62,10 +62,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # Both macOS targets build on Intel: GitHub often has no Apple silicon
+          # runner free, and a release must not miss its macOS archives.
           - target: aarch64-apple-darwin
-            os: macos-latest
+            os: macos-15-intel
           - target: x86_64-apple-darwin
-            os: macos-latest
+            os: macos-15-intel
           - target: x86_64-unknown-linux-musl
             os: ubuntu-latest
           - target: aarch64-unknown-linux-musl
@@ -119,10 +121,15 @@ jobs:
 
       - name: Check the binary version
         run: |
-          # x86_64-apple-darwin is cross-built on an arm64 runner; it runs only under Rosetta.
-          if [ "${TARGET}" = x86_64-apple-darwin ] && ! arch -x86_64 /usr/bin/true 2> /dev/null; then
-            file "${BIN}"
-            file "${BIN}" | grep -q 'x86_64'
+          # An Intel runner cannot run the arm64 binary; apple-silicon-check.yml runs it
+          # after the release.
+          if [ "${TARGET}" = aarch64-apple-darwin ] && [ "$(uname -m)" != arm64 ]; then
+            archs="$(lipo -archs "${BIN}")"
+            if [ "${archs}" != arm64 ]; then
+              echo "jat is built for '${archs}', expected 'arm64'"
+              exit 1
+            fi
+            codesign --verify --strict --verbose "${BIN}"
             exit 0
           fi
           actual="$("${BIN}" --version | tr -d '\r')"
