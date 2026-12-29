@@ -163,6 +163,16 @@ fn no_workflow_uses_node_or_npm() {
 }
 
 #[test]
+fn required_and_release_jobs_avoid_the_scarce_apple_silicon_runners() {
+    for name in ["ci.yml", "release.yml", "release-assets.yml"] {
+        let text = workflow(name);
+        for scarce in ["macos-latest", "macos-15\n", "macos-26\n"] {
+            assert!(!text.contains(scarce), "{name} uses {}", scarce.trim());
+        }
+    }
+}
+
+#[test]
 fn ci_asks_for_one_macos_runner_per_run() {
     assert_eq!(workflow("ci.yml").matches("macos-").count(), 1);
 }
@@ -196,5 +206,27 @@ fn only_ci_restores_a_build_cache() {
     for name in ["release.yml", "release-assets.yml"] {
         let text = workflow(name);
         assert!(!text.contains("cache@"), "{name} restores a cache");
+    }
+}
+
+#[test]
+fn the_cross_built_apple_silicon_binary_is_checked_before_packaging() {
+    let text = workflow("release-assets.yml");
+    let build = job(&text, "build");
+    let arch = build.find("lipo -archs").expect("arch check missing");
+    let signature = build
+        .find("codesign --verify")
+        .expect("signature check missing");
+    let pack = build.find("package pack").expect("packaging missing");
+    assert!(arch < pack && signature < pack);
+}
+
+#[test]
+fn the_apple_silicon_check_runs_apart_from_ci_and_release() {
+    let text = workflow("apple-silicon-check.yml");
+    assert!(text.contains("runs-on: macos-latest"));
+    assert!(text.contains("uses: ./.github/actions/check-install"));
+    for name in ["ci.yml", "release.yml", "release-assets.yml"] {
+        assert!(!workflow(name).contains("uses: ./.github/workflows/apple-silicon-check.yml"));
     }
 }
