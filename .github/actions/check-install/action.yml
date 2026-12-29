@@ -1,0 +1,24 @@
+name: Check install.sh
+description: Install the latest release with install.sh and compare its version with the release tag
+
+runs:
+  using: composite
+  steps:
+    - name: Install the latest release with install.sh
+      shell: bash
+      env:
+        JAT_INSTALL_DIR: ${{ runner.temp }}/jat-bin
+      run: sh install.sh
+
+    - name: Check jat --version matches the latest release tag
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        tag="$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)"
+        expected="${tag#v}"
+        actual="$("$RUNNER_TEMP/jat-bin/jat" --version)"
+        if [ "$actual" != "$expected" ]; then
+          echo "jat --version printed '${actual}', expected '${expected}'"
+          exit 1
+        fi
